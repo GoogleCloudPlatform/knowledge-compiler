@@ -108,7 +108,7 @@ _ALLOWED_URI_SCHEMES: tuple[str, ...] = (
 
 CATEGORY_META: dict[str, dict[str, str]] = {
     "entity": {
-        "label": "Entities (Customers & Tech)",
+        "label": "Entities (Services & Tech)",
         "color": "#4285F4",
         "badge": "Entity",
     },
@@ -986,7 +986,18 @@ def build_vault_graph(
         else:
             aliases = []
 
-        title = str(fm.get("title") or data["base_name"]).strip()
+        title = str(fm.get("title") or "").strip()
+        if not title and data["base_name"].lower() == "index" and "/" in rel_path:
+            h1_match = re.search(r"^\s*#\s+(.+?)\s*$", raw_body, re.MULTILINE)
+            if h1_match:
+                title = re.sub(r"\s*#+\s*$", "", h1_match.group(1)).strip()
+            if not title:
+                parent_name = (
+                    Path(rel_path).parent.name.replace("-", " ").replace("_", " ").strip()
+                )
+                title = f"{parent_name.title()} Index" if parent_name else "Index"
+        if not title:
+            title = data["base_name"]
         raw_nodes[rel_path] = {
             "id": rel_path,
             "label": title,
@@ -2275,7 +2286,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       font-size: 12px;
       font-family: var(--font-mono);
       color: var(--text-muted);
-      word-break: break-all;
+      overflow-wrap: break-word;
+      word-break: normal;
+      line-height: 1.35;
       user-select: text;
     }
 
@@ -2431,6 +2444,44 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       color: var(--text-muted);
       margin: 8px 0;
     }
+    .md-callout {
+      border-left: 3px solid var(--accent-blue);
+      background: rgba(66, 133, 244, 0.10);
+      border-radius: 0 7px 7px 0;
+      padding: 8px 11px;
+      margin: 8px 0;
+    }
+    .md-callout-title {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      margin-bottom: 4px;
+      color: #93c5fd;
+    }
+    .md-callout-body {
+      color: #d1d5db;
+      line-height: 1.5;
+    }
+    .md-callout-warning {
+      border-left-color: #f59e0b;
+      background: rgba(245, 158, 11, 0.11);
+    }
+    .md-callout-warning .md-callout-title { color: #fcd34d; }
+    .md-callout-caution {
+      border-left-color: #ef4444;
+      background: rgba(239, 68, 68, 0.11);
+    }
+    .md-callout-caution .md-callout-title { color: #fca5a5; }
+    .md-callout-tip {
+      border-left-color: #34a853;
+      background: rgba(52, 168, 83, 0.11);
+    }
+    .md-callout-tip .md-callout-title { color: #6ee7b7; }
+    .md-callout-important {
+      border-left-color: #a855f7;
+      background: rgba(168, 85, 247, 0.11);
+    }
+    .md-callout-important .md-callout-title { color: #d8b4fe; }
     .md-reader table {
       width: 100%;
       border-collapse: collapse;
@@ -3267,7 +3318,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         <div>
           <div class="section-hdr">
-            <span>5-Way Epistemic Edges</span>
+            <span>Typed Relationships</span>
             <span id="btn-all-edges" class="section-action">All Types</span>
           </div>
           <div id="epistemic-filters" class="cat-list"></div>
@@ -3331,13 +3382,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           </div>
 
           <div class="ctrl-row">
-            <div class="ctrl-label"><span>Repulsion Charge</span><span id="val-repulsion" class="ctrl-val">220</span></div>
-            <input id="slider-repulsion" type="range" min="40" max="600" step="10" value="220">
+            <div class="ctrl-label"><span>Repulsion Charge</span><span id="val-repulsion" class="ctrl-val">300</span></div>
+            <input id="slider-repulsion" type="range" min="40" max="600" step="10" value="300">
           </div>
 
           <div class="ctrl-row">
-            <div class="ctrl-label"><span>Link Distance</span><span id="val-link-dist" class="ctrl-val">95</span></div>
-            <input id="slider-link-dist" type="range" min="30" max="240" step="5" value="95">
+            <div class="ctrl-label"><span>Link Distance</span><span id="val-link-dist" class="ctrl-val">120</span></div>
+            <input id="slider-link-dist" type="range" min="30" max="240" step="5" value="120">
           </div>
 
           <div class="ctrl-row">
@@ -3657,8 +3708,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       showOrphans: true,
       showArrows: true,
       autoRotate3D: false,
-      repulsion: 220,
-      linkDist: 95,
+      repulsion: 300,
+      linkDist: 120,
       gravity: 0.018,
       freezePhysics: false,
       simAlpha: 1.0,
@@ -3692,7 +3743,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     // =========================================================================
     // 2. BFS NEIGHBORHOOD & VISIBILITY FILTERING
     // =========================================================================
-    function computeBfsHops(rootId, maxHops) {
+    function computeBfsHops(rootId, maxHops, visibleOnly = false) {
       const distMap = new Map();
       if (!rootId || !nodeById.has(rootId)) return distMap;
       distMap.set(rootId, 0);
@@ -3703,10 +3754,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           const nbrs = undirectedNeighbors.get(currId);
           if (!nbrs) continue;
           for (const nbrId of nbrs) {
-            if (!state.aceBrainEnabled) {
-              const nbrNode = nodeById.get(nbrId);
-              if (nbrNode && nbrNode.group === "remote_tier") continue;
-            }
+            const nbrNode = nodeById.get(nbrId);
+            if (!state.aceBrainEnabled && nbrNode && nbrNode.group === "remote_tier") continue;
+            if (visibleOnly && nbrNode && !state.enabledGroups.has(nbrNode.group)) continue;
             if (!distMap.has(nbrId)) {
               distMap.set(nbrId, hop);
               nextFrontier.push(nbrId);
@@ -3866,6 +3916,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
       document.getElementById("visible-counts").textContent =
         `${visibleNodes.length} Nodes / ${visibleEdges.length} Edges`;
+      const statsPill = document.getElementById("vault-stats-pill");
+      if (statsPill) {
+        statsPill.textContent = `${visibleNodes.length} Notes • ${visibleEdges.length} Links`;
+      }
     }
 
     // =========================================================================
@@ -6006,7 +6060,19 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       html = html.replace(/^##\s+(.*)$/gm, "<h2>$1</h2>");
       html = html.replace(/^#\s+(.*)$/gm, "<h1>$1</h1>");
       html = html.replace(/^[ \t]*(?:-{3,}|_{3,}|\*{3,})[ \t]*$/gm, `<hr class="md-hr">`);
-      html = html.replace(/^&gt;\s?(.*)$/gm, "<blockquote>$1</blockquote>");
+      html = html.replace(/(?:^&gt;(?: ?.*)(?:\n|$))+/gm, block => {
+        const qLines = block.trimEnd().split("\n").map(line => line.replace(/^&gt;\s?/, ""));
+        const alertMatch = qLines[0] && qLines[0].match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\s+(.*))?$/i);
+        if (alertMatch) {
+          const kind = alertMatch[1].toLowerCase();
+          const kindTitle = kind.charAt(0).toUpperCase() + kind.slice(1);
+          const extraTitle = (alertMatch[2] || "").trim();
+          const heading = extraTitle ? `${kindTitle}: ${extraTitle}` : kindTitle;
+          const bodyHtml = qLines.slice(1).filter(l => l.trim() !== "").join("<br>");
+          return `<div class="md-callout md-callout-${kind}"><div class="md-callout-title">${heading}</div>${bodyHtml ? `<div class="md-callout-body">${bodyHtml}</div>` : ""}</div>\n`;
+        }
+        return `<blockquote>${qLines.join("<br>")}</blockquote>\n`;
+      });
       html = html.replace(/^\s*[-*]\s+(.*)$/gm, "<li>$1</li>");
       html = _formatInlineMarkdown(html);
       html = html.replace(/\n{2,}/g, "<br><br>");
@@ -6173,7 +6239,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
 
       document.getElementById("inspector-title").textContent = node.label;
-      document.getElementById("inspector-path").textContent = node.id;
+      const inspectorPathEl = document.getElementById("inspector-path");
+      inspectorPathEl.textContent = node.id;
+      inspectorPathEl.title = node.id;
 
       // Strictly only allow promotion to Remote Tier if node is from Shared shared-okf-patterns and remote tier is available!
       const btnPromoteDrawer = document.getElementById("btn-promote-ace-drawer");
@@ -6195,7 +6263,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       const inList = state.aceBrainEnabled ? rawInList : rawInList.filter(n => n.group !== "remote_tier");
       const outList = state.aceBrainEnabled ? rawOutList : rawOutList.filter(n => n.group !== "remote_tier");
 
-      const reachMap = computeBfsHops(node.id, 2);
+      const reachMap = computeBfsHops(node.id, 2, true);
       document.getElementById("metric-in").textContent = inList.length;
       document.getElementById("metric-out").textContent = outList.length;
       document.getElementById("metric-pr").textContent = (node.pagerank || 0).toFixed(2);
