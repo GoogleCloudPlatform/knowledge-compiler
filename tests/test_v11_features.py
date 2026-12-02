@@ -269,8 +269,11 @@ class TestV110Features(unittest.TestCase):
         transcript.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
 
         proposal_dir = self.tmp_dir / "state" / "proposals"
+        isolated_error_log = self.tmp_dir / "isolated_error_traces.jsonl"
+        isolated_error_log.write_text("", encoding="utf-8")
         report = analyze_trace.analyze_transcript(
             transcript,
+            error_log_path=isolated_error_log,
             propose=True,
             proposal_dir=proposal_dir,
         )

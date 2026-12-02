@@ -2460,7 +2460,7 @@ vm.runInContext(appScript, vmCtx);
         self.assertTrue(vm_res["sampleBannerVisible"])
         self.assertFalse(vm_res["sampleOnboardVisible"])
         self.assertIn("Sample Vault (21 Notes)", vm_res["sampleTitle"])
-        self.assertIn("295 Links", vm_res["sampleStatsText"])
+        self.assertIn("289 Links", vm_res["sampleStatsText"])
         self.assertFalse(vm_res["sampleDrawerCollapsed"])
         self.assertTrue(vm_res["hasMermaidSvg"])
         self.assertFalse(vm_res["backBannerVisible"])
@@ -2595,6 +2595,41 @@ vm.runInContext(appScript, vmCtx);
         self.assertIn("Guide", q_excerpt)
         self.assertNotIn("../entities/", q_excerpt)
         self.assertNotIn("%20", q_excerpt)
+
+    def test_subindex_titles_callout_alerts_reach_and_spacing_polish(self) -> None:
+        """Verify frontmatter-free sub-index H1 titles, callout rendering CSS/JS, visible 2-hop reach, and wider 3D spacing."""
+        vault = self._tmp_dir / "UiPolishVault"
+        init_vault.init_vault(vault, quiet=True)
+        (vault / "wiki" / "concepts" / "index.md").write_text(
+            "# Core Concepts\n\n- [Alpha](Alpha.md): Test concept.\n",
+            encoding="utf-8",
+        )
+        (vault / "wiki" / "patterns" / "index.md").write_text(
+            "No H1 heading here.\n",
+            encoding="utf-8",
+        )
+        (vault / "wiki" / "concepts" / "Alpha.md").write_text(
+            "---\ntitle: Alpha\ntype: concept\nstatus: deprecated\n---\n\n"
+            "# Alpha\n\n> [!WARNING] Deprecated\n> Replaced by Beta.\n",
+            encoding="utf-8",
+        )
+
+        g = vault_graph.build_vault_graph(
+            vault, ce_patterns_root=self._tmp_dir / "no_shared"
+        )
+        labels = {n["id"]: n["label"] for n in g["nodes"]}
+        self.assertEqual(labels.get("wiki/concepts/index.md"), "Core Concepts")
+        self.assertEqual(labels.get("wiki/patterns/index.md"), "Patterns Index")
+        self.assertNotEqual(labels.get("wiki/index.md"), "index")
+
+        html = vault_graph.render_graph_html(g, sidecar_mode=False)
+        self.assertIn(".md-callout-warning", html)
+        self.assertIn("Typed Relationships", html)
+        self.assertIn("overflow-wrap: break-word;", html)
+        self.assertIn("repulsion: 300,", html)
+        self.assertIn("linkDist: 120,", html)
+        self.assertIn("computeBfsHops(node.id, 2, true)", html)
+        self.assertIn("statsPill.textContent", html)
 
 
 if __name__ == "__main__":
