@@ -33,6 +33,7 @@ import argparse
 import csv
 from datetime import datetime, timezone
 import hashlib
+from html.parser import HTMLParser
 import ipaddress
 import json
 import os
@@ -1277,6 +1278,56 @@ def extract_csv(
         return False
 
 
+class _HTMLTextExtractor(HTMLParser):
+    """Stdlib HTML parser that extracts visible text and <title> while skipping script/style blocks."""
+
+    _SKIP_TAGS = frozenset({"script", "style", "noscript"})
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._skip_depth = 0
+        self._in_title = False
+        self._title_chunks: list[str] = []
+        self._text_chunks: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        lower = tag.lower()
+        if lower in self._SKIP_TAGS:
+            self._skip_depth += 1
+        elif lower == "title" and self._skip_depth == 0:
+            self._in_title = True
+
+    def handle_endtag(self, tag: str) -> None:
+        lower = tag.lower()
+        if lower in self._SKIP_TAGS and self._skip_depth > 0:
+            self._skip_depth -= 1
+        elif lower == "title":
+            self._in_title = False
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth > 0:
+            return
+        if self._in_title:
+            self._title_chunks.append(data)
+        self._text_chunks.append(data)
+
+    @property
+    def title(self) -> str:
+        return re.sub(r"\s+", " ", "".join(self._title_chunks)).strip()
+
+    @property
+    def text(self) -> str:
+        return re.sub(r"\s+", " ", " ".join(self._text_chunks)).strip()
+
+
+def extract_html_text_and_title(html_doc: str) -> tuple[str, str]:
+    """Parse HTML via stdlib HTMLParser, returning (title, visible_text)."""
+    parser = _HTMLTextExtractor()
+    parser.feed(html_doc)
+    parser.close()
+    return (parser.title or "Web Source"), parser.text
+
+
 def extract_url(url: str, vault_root: Path, force: bool = False) -> bool:
     """Fetches URL securely with SSRF checks, redirect validation, and a 20 MiB limit."""
     try:
@@ -1321,8 +1372,7 @@ def extract_url(url: str, vault_root: Path, force: bool = False) -> bool:
             html = raw_bytes.decode("utf-8", errors="ignore")
 
         sha256_hash = compute_string_sha256(html)
-        title_match = re.search(r"<title>(.*?)</title>", html, re.IGNORECASE)
-        title = title_match.group(1).strip() if title_match else "Web Source"
+        title, text = extract_html_text_and_title(html)
         clean_title = sanitize_filename(title)
         out_md = vault_root / "raw" / f"{clean_title}.md"
 
@@ -1331,11 +1381,6 @@ def extract_url(url: str, vault_root: Path, force: bool = False) -> bool:
                 f"[⚡ CACHE HIT] URL content unchanged (SHA-256: {sha256_hash[:10]}...). Skipping extraction."
             )
             return True
-
-        text = re.sub(r"<script.*?</script>", "", html, flags=re.DOTALL | re.IGNORECASE)
-        text = re.sub(r"<style.*?</style>", "", text, flags=re.DOTALL | re.IGNORECASE)
-        text = re.sub(r"<[^>]+>", " ", text)
-        text = re.sub(r"\s+", " ", text).strip()
 
         lines = [
             "---",

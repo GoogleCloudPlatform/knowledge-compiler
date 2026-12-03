@@ -98,7 +98,7 @@ function collectWindowsInstallCandidates() {
           found.push({
             command: exePath,
             prefixArgs: [],
-            label: `${dirInfo.name}\\python.exe`,
+            label: `Python3${dirInfo.minor}\\python.exe`,
           });
         }
       } catch {
@@ -289,13 +289,16 @@ function isAllowedOrigin(originHeader) {
   }
 }
 
+const HTML_ESCAPE_MAP = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
 function escapeHtml(text) {
-  return String(text)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+  return String(text).replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
 }
 
 function getInstallGuidance() {

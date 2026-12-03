@@ -18,13 +18,13 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import errno
+from html.parser import HTMLParser
 import http.client
 import http.server
 import inspect
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import stat
 import subprocess
@@ -41,8 +41,43 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import compile_graph_html  # noqa: E402
+import extract_source  # noqa: E402
 import init_vault  # noqa: E402
+import sync_patterns  # noqa: E402
 import vault_graph  # noqa: E402
+
+
+class _ScriptBlockExtractor(HTMLParser):
+    """Extract inline <script> block contents via stdlib HTMLParser."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self._in_script = False
+        self._buf: list[str] = []
+        self.blocks: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() == "script":
+            self._in_script = True
+            self._buf = []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "script" and self._in_script:
+            self.blocks.append("".join(self._buf))
+            self._in_script = False
+            self._buf = []
+
+    def handle_data(self, data: str) -> None:
+        if self._in_script:
+            self._buf.append(data)
+
+
+def _extract_script_blocks(html_doc: str) -> list[str]:
+    """Return inline <script> block bodies parsed from an HTML document."""
+    parser = _ScriptBlockExtractor()
+    parser.feed(html_doc)
+    parser.close()
+    return parser.blocks
 
 _REMOTE_PARAM_NAME = next(
     (
@@ -883,7 +918,7 @@ class TestGraphCacheAndExplicitEdges(unittest.TestCase):
         graph["hasRemoteTier"] = True
         html_out = vault_graph.render_graph_html(graph, sidecar_mode=False)
 
-        scripts = re.findall(r"<script(?:\s+[^>]*)?>([\s\S]*?)</script>", html_out)
+        scripts = _extract_script_blocks(html_out)
         self.assertEqual(len(scripts), 2)
         payload_js, app_js = scripts[0], scripts[1]
 
@@ -1131,6 +1166,7 @@ function makeEl(id, tag) {{
     get innerHTML() {{ return htmlVal; }},
     set innerHTML(v) {{ htmlVal = String(v == null ? "" : v); children.length = 0; }},
     appendChild(ch) {{ children.push(ch); return ch; }},
+    replaceChildren(...items) {{ children.length = 0; children.push(...items); }},
     remove() {{}},
     setAttribute(k, v) {{ attrs.set(k, String(v)); }},
     getAttribute(k) {{ return attrs.has(k) ? attrs.get(k) : null; }},
@@ -1460,7 +1496,7 @@ async function flushMicrotasks() {{
 
         slim_graph = vault_graph._build_slim_graph_dict(graph)
         html_out = vault_graph.render_graph_html(slim_graph, sidecar_mode=False)
-        scripts = re.findall(r"<script(?:\s+[^>]*)?>([\s\S]*?)</script>", html_out)
+        scripts = _extract_script_blocks(html_out)
         self.assertEqual(len(scripts), 2)
         payload_js, app_js = scripts[0], scripts[1]
 
@@ -1512,6 +1548,7 @@ function makeEl(id, tag) {{
     get innerHTML() {{ return htmlVal; }},
     set innerHTML(v) {{ htmlVal = String(v == null ? "" : v); children.length = 0; }},
     appendChild(ch) {{ children.push(ch); return ch; }},
+    replaceChildren(...items) {{ children.length = 0; children.push(...items); }},
     remove() {{}},
     setAttribute(k, v) {{ attrs.set(k, String(v)); }},
     getAttribute(k) {{ return attrs.has(k) ? attrs.get(k) : null; }},
@@ -1766,7 +1803,7 @@ vm.runInContext(appScript, vmCtx);
 
         graph = vault_graph.build_vault_graph(vault, **{_REMOTE_PARAM_NAME: False})
         html_out = vault_graph.render_graph_html(graph, sidecar_mode=False)
-        scripts = re.findall(r"<script(?:\s+[^>]*)?>([\s\S]*?)</script>", html_out)
+        scripts = _extract_script_blocks(html_out)
         self.assertEqual(len(scripts), 2)
         payload_js, app_js = scripts[0], scripts[1]
 
@@ -1799,7 +1836,43 @@ function buildPseudoChildren(htmlStr) {{
   while ((cm = cardRe.exec(htmlStr)) !== null) {{
     const uid = cm[1];
     const svgHtml = cm[2];
-    const vpEl = {{ innerHTML: svgHtml }};
+    const makePseudoSvg = (rawMarkup) => {{
+      const makeAttrNode = (k, v) => {{
+        let cur = v;
+        return {{
+          getAttribute: (ak) => (ak === k ? cur : null),
+          setAttribute: (ak, av) => {{ if (ak === k) cur = String(av); }},
+          get current() {{ return cur; }},
+        }};
+      }};
+      const parseAttrNodes = (markup) => {{
+        const nodes = [];
+        const attrRe = /\\b(id|marker-end|marker-start|clip-path|href|xlink:href)="([^"]*)"/g;
+        let am;
+        while ((am = attrRe.exec(markup)) !== null) {{
+          nodes.push(makeAttrNode(am[1], am[2]));
+        }}
+        return nodes;
+      }};
+      const buildSvgObj = (markup) => {{
+        const attrNodes = parseAttrNodes(markup);
+        return {{
+          tagName: "SVG",
+          outerMarkup: markup,
+          getAttribute: () => null,
+          setAttribute: () => {{}},
+          querySelectorAll: (s) => (s === "*" ? attrNodes : []),
+          cloneNode: () => buildSvgObj(markup),
+          serializeAttrs: () => attrNodes.map((n) => n.current),
+        }};
+      }};
+      return buildSvgObj(rawMarkup);
+    }};
+    const svgEl = makePseudoSvg(svgHtml);
+    const vpEl = {{
+      innerHTML: svgHtml,
+      querySelector: (sel) => (sel === "svg" ? svgEl : null),
+    }};
     const cardEl = {{
       getAttribute: (k) => (k === "data-mermaid-uid" ? uid : null),
       querySelector: (sel) => (sel === ".md-mermaid-viewport" ? vpEl : null),
@@ -1872,6 +1945,7 @@ function makeEl(id, tag) {{
       if (id === "inspector-markdown") pseudo = buildPseudoChildren(htmlVal);
     }},
     appendChild(ch) {{ children.push(ch); return ch; }},
+    replaceChildren(...items) {{ children.length = 0; children.push(...items); }},
     remove() {{}},
     setAttribute(k, v) {{ attrs.set(k, String(v)); }},
     getAttribute(k) {{ return attrs.has(k) ? attrs.get(k) : null; }},
@@ -1967,7 +2041,11 @@ vm.runInContext(appScript, vmCtx);
 
   await expandBtns[0].click();
   const lbOpen = getEl("mermaid-lightbox-modal").classList.contains("visible");
-  const lbHtml = getEl("modal-mermaid-body").innerHTML;
+  const lbBody = getEl("modal-mermaid-body");
+  const lbFirst = lbBody.children[0] || null;
+  const lbHtml = lbFirst ? lbFirst.outerMarkup : lbBody.innerHTML;
+  const lbAttrs = lbFirst && lbFirst.serializeAttrs ? lbFirst.serializeAttrs() : [];
+  const lbUsedInnerHtmlSink = Boolean(lbBody.innerHTML);
   await getEl("btn-close-mermaid-modal").click();
   const lbClosedAfter = getEl("mermaid-lightbox-modal").classList.contains("visible");
 
@@ -1976,7 +2054,7 @@ vm.runInContext(appScript, vmCtx);
   await wlEls[0].click();
   const navigatedTitle = getEl("inspector-title").textContent;
 
-  console.log(JSON.stringify({{ mdHtml, lbOpen, lbHtml, lbClosedAfter, navigatedTitle }}));
+  console.log(JSON.stringify({{ mdHtml, lbOpen, lbHtml, lbAttrs, lbUsedInnerHtmlSink, lbClosedAfter, navigatedTitle }}));
 }})().catch((err) => {{
   console.error(err && err.stack ? err.stack : String(err));
   process.exit(1);
@@ -2033,10 +2111,11 @@ vm.runInContext(appScript, vmCtx);
         self.assertIn("&lt;img src=x onerror=alert(1)&gt;", md_html)
         self.assertIn("&quot;&gt;&lt;script&gt;evil()&lt;/script&gt;", md_html)
         self.assertNotIn("<feDropShadow", md_html)
-        # 5. Lightbox modal opens with unique _lb SVG marker ids & closes cleanly
+        # 5. Lightbox modal opens via safe DOM cloning with unique _lb SVG marker ids & closes cleanly
         self.assertTrue(res["lbOpen"])
+        self.assertFalse(res["lbUsedInnerHtmlSink"])
         self.assertIn("<svg", res["lbHtml"])
-        self.assertIn("_lb", res["lbHtml"])
+        self.assertTrue(any("_lb" in attr for attr in res["lbAttrs"]), msg=res["lbAttrs"])
         self.assertFalse(res["lbClosedAfter"])
         # 6. Unsupported gantt gracefully falls back to <pre>
         self.assertIn('<pre class="md-mermaid-fallback"><code>gantt', md_html)
@@ -2280,7 +2359,7 @@ vm.runInContext(appScript, vmCtx);
         if node_bin is None:
             return
 
-        scripts = re.findall(r"<script[^>]*>([\s\S]*?)</script>", html_doc)
+        scripts = _extract_script_blocks(html_doc)
         payload_js = next(s for s in scripts if "INITIAL_GRAPH_DATA" in s)
         app_js = next(s for s in scripts if "replaceGraphDataset" in s)
 
@@ -2630,6 +2709,45 @@ vm.runInContext(appScript, vmCtx);
         self.assertIn("linkDist: 120,", html)
         self.assertIn("computeBfsHops(node.id, 2, true)", html)
         self.assertIn("statsPill.textContent", html)
+
+    def test_origin_html_parser_and_linear_tag_matching(self) -> None:
+        """Verify canonical origin resolution, HTMLParser script stripping, and linear tag parsing."""
+        self.assertEqual(
+            vault_graph.resolve_allowed_origin("http://127.0.0.1:8765", allowed_port=8765),
+            "http://127.0.0.1:8765",
+        )
+        self.assertIsNone(
+            vault_graph.resolve_allowed_origin("http://127.0.0.1:8765\r\nX-Injected: 1", allowed_port=8765)
+        )
+        self.assertIsNone(
+            vault_graph.resolve_allowed_origin("vscode-webview://abc\nSet-Cookie: a=b", allowed_port=8765)
+        )
+        self.assertEqual(
+            vault_graph.resolve_allowed_origin("vscode-webview://abc-123", allowed_port=8765),
+            "vscode-webview://abc-123",
+        )
+
+        title, text = extract_source.extract_html_text_and_title(
+            "<html><head><title>Doc &amp; Spec</title>"
+            "<style>body{color:red}</style>"
+            "<script>var x = 1;</script ></head>"
+            "<body><h1>Hello</h1><p>World</p></body></html>"
+        )
+        self.assertEqual(title, "Doc & Spec")
+        self.assertIn("Hello", text)
+        self.assertIn("World", text)
+        self.assertNotIn("var x", text)
+        self.assertNotIn("color:red", text)
+
+        self.assertTrue(
+            sync_patterns._has_private_entity_tag("---\ntags:\n  - domain/cloud\n  - entity/customer\n---\n")
+        )
+        self.assertTrue(
+            sync_patterns._has_private_entity_tag("---\ntags: [domain/ai, private-equity]\n---\n")
+        )
+        self.assertFalse(
+            sync_patterns._has_private_entity_tag("---\ntags:\n" + ("  - filler\n" * 400) + "---\n")
+        )
 
 
 if __name__ == "__main__":

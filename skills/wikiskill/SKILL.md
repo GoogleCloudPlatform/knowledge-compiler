@@ -56,7 +56,7 @@ This skill implements the Google Research **WikiSkill** framework (Tang et al., 
 ## ⚡ Execution Workflow
 
 ### Step 1: Trace Ingestion & Diff-Only Proposals (`analyze_trace.py`)
-1. Locate recent conversation transcripts in `<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl` or hook telemetry in `${XDG_STATE_HOME:-~/.local/state}/knowledge-compiler/logs/error_traces.jsonl`.
+1. Locate recent conversation transcripts in `<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl` or hook telemetry in `$PLUGIN_DATA/logs/error_traces.jsonl`, `${XDG_STATE_HOME:-~/.local/state}/knowledge-compiler/logs/error_traces.jsonl`, or `~/.local/share/knowledge-compiler/logs/error_traces.jsonl` (`analyze_trace.py` auto-discovers all three).
 2. Run the trace analyzer to extract tool errors, user corrections, and structured diff-only candidate guardrails (written outside the vault under `$XDG_STATE_HOME/knowledge-compiler/proposals` with `0700`/`0600` permissions and secret redaction):
    ```bash
    python3 <plugin_dir>/skills/wikiskill/scripts/analyze_trace.py <path_to_transcript.jsonl> --propose --json

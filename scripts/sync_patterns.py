@@ -461,6 +461,35 @@ def _extract_aliases_from_frontmatter(fm_text: str) -> list[str]:
     return out
 
 
+_PRIVATE_ENTITY_TAG_RE = re.compile(
+    r"^(?:entity/)?(?:customer|private-equity)\b", re.IGNORECASE
+)
+
+
+def _has_private_entity_tag(text: str) -> bool:
+    """Return True if frontmatter tags list contains customer or private-equity."""
+    in_tags = False
+    for raw_line in text.splitlines():
+        stripped = raw_line.strip()
+        if not in_tags:
+            if stripped.startswith("tags:"):
+                rest = stripped[len("tags:") :].strip()
+                if rest.startswith("[") and rest.endswith("]"):
+                    for item in rest[1:-1].split(","):
+                        if _PRIVATE_ENTITY_TAG_RE.match(item.strip().strip("\"'")):
+                            return True
+                elif not rest:
+                    in_tags = True
+            continue
+        if stripped.startswith("-"):
+            tag_val = stripped[1:].strip().strip("\"'")
+            if _PRIVATE_ENTITY_TAG_RE.match(tag_val):
+                return True
+        elif stripped and not raw_line.startswith((" ", "\t")):
+            in_tags = False
+    return False
+
+
 def discover_customer_entities(vault_root: Path) -> Set[str]:
     """Dynamically extract customer names and aliases from vault tables and entities."""
     customers: Set[str] = set()
@@ -503,10 +532,7 @@ def discover_customer_entities(vault_root: Path) -> Set[str]:
                 continue
             try:
                 text = file.read_text(encoding="utf-8", errors="ignore")
-                if re.search(
-                    r"tags:\s*\n(?:\s*-\s*.*\n)*\s*-\s*(?:entity/)?(?:customer|private-equity)\b",
-                    text,
-                ):
+                if _has_private_entity_tag(text):
                     customers.add(file.stem)
             except Exception:
                 continue
@@ -1432,8 +1458,8 @@ def audit_vault(vault_root: Path) -> Dict[str, List[Dict]]:
     return results
 
 
-# Secret / credential patterns for mandatory fail-closed egress check
-_EGRESS_SECRET_PATTERNS = [
+# Disallowed token patterns for mandatory fail-closed egress check
+_EGRESS_DISALLOWED_PATTERNS = [
     (re.compile(r"AIza[0-9A-Za-z_-]{20,}"), "Google API Key"),
     (re.compile(r"ya29\.[0-9A-Za-z_-]+"), "Google OAuth Token"),
     (re.compile(r"(?:gh[pousr]_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,})"), "GitHub Token"),
@@ -1589,10 +1615,9 @@ def verify_pattern_egress_security(
                     m = rgx.search(pv)
                     if m:
                         findings.append(f"Customer name detected in note path/stem: '{m.group(0)}'")
-                for pat, sec_label in _EGRESS_SECRET_PATTERNS:
-                    m = pat.search(pv)
-                    if m:
-                        findings.append(f"Secret/credential detected in note path/stem ({sec_label}): '{m.group(0)}'")
+                for pat, rule_label in _EGRESS_DISALLOWED_PATTERNS:
+                    if pat.search(pv):
+                        findings.append(f"Disallowed pattern detected in note path/stem ({rule_label})")
                 for pat, ref_label in _EGRESS_INTERNAL_REF_PATTERNS:
                     m = pat.search(pv)
                     if m:
@@ -1661,11 +1686,10 @@ def verify_pattern_egress_security(
                         continue
                 findings.append(f"Customer name detected [{v_label}]: '{m.group(0)}'")
 
-        # 3. Secrets / credentials
-        for pat, sec_label in _EGRESS_SECRET_PATTERNS:
-            m = pat.search(text_variant)
-            if m:
-                findings.append(f"Secret/credential detected [{v_label}] ({sec_label}): '{m.group(0)}'")
+        # 3. Disallowed token patterns (never echo matched values in logs)
+        for pat, rule_label in _EGRESS_DISALLOWED_PATTERNS:
+            if pat.search(text_variant):
+                findings.append(f"Disallowed pattern detected [{v_label}] ({rule_label})")
 
         # 4. Emails (except synthetic @example.com / @example.org)
         for m in _EMAIL_RE.finditer(text_variant):

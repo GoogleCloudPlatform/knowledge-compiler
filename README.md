@@ -11,7 +11,7 @@
 
 <p>
   <a href="https://googlecloudplatform.github.io/knowledge-compiler/"><strong>Live 3D Demo &#8599;</strong></a> &middot;
-  <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/releases"><strong>v1.3.1</strong></a> &middot;
+  <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/releases"><strong>v1.3.2</strong></a> &middot;
   <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/actions/workflows/ci.yml"><strong>CI</strong></a> &middot;
   <a href="https://github.com/open-knowledge-format/open-knowledge-format"><strong>OKF v0.3 Strict</strong></a> &middot;
   <a href="https://okf.md/tools/#knowledge-compiler"><strong>okf.md</strong></a> &middot;
@@ -223,12 +223,17 @@ Use **Knowledge Compiler** through slash commands inside your AI coding agent or
 
 ## Release History
 
-### **v1.3.1** (`Latest`)
-- **Cross-Platform Bundled Node.js Sidecar Launcher (`sidecars/vault_graph/launcher.mjs`)**: Runs the interactive 3D WebGL Graph side pane reliably across Windows, macOS, and Linux via Antigravity's bundled Node runtime, probing Python 3.9+ while skipping Windows Store stubs, enforcing `PYTHONUTF8=1` and hidden console windows (`windowsHide: true`), and serving a theme-adaptive setup page with live `POST /api/recheck` when Python is not yet installed.
-- **Cross-Platform Opt-In Hooks & 1-Command Antigravity Quick Start (`hooks.json`, `README.md`, `docs/index.html`, `skills/ingest/SKILL.md`)**: Adds `cmd.exe`/`sh` Python fallback chains (`python3 || py -3 || python` with `-X utf8 -B`), promotes `agy plugin install https://github.com/GoogleCloudPlatform/knowledge-compiler` (zero `pip install` needed for core workflows) to Option 1 in Quick Start, and updates `/ingest` to run pure Python 3 stdlib first with `uv --with pypdf` and native `read_file` PDF fallbacks.
+### **v1.3.2** (`Latest`)
+- **WebGL Graph UI Polish & Direct SVG DOM Cloning (`vault-graph`, `docs/demo.html`)**: Adds clean H1/directory titles for frontmatter-free sub-indexes, styled GitHub callout badges (`[!NOTE]`/`[!WARNING]`/`[!TIP]`), 2-hop visible reach stats, wider 3D orbit spacing, and direct SVG DOM cloning (`cloneNode`) in the Mermaid diagram lightbox.
+- **Stdlib HTML Parsing, Linear Tag Matching & Code Quality (`extract_source.py`, `sync_patterns.py`, `vault_graph.py`, `launcher.mjs`)**: Migrates URL HTML text/title extraction to Python's stdlib `html.parser.HTMLParser`, replaces nested-quantifier tag matching with a linear-time parser, canonicalizes local CORS origin handling and path containment checks, omits raw matched tokens from egress diagnostics, and generates synthetic test fixtures dynamically at runtime.
+- **Cross-Platform Hook Telemetry Discovery (`analyze_trace.py`, `log_tool_failure.py`, `skills/wikiskill/SKILL.md`)**: Aligns `error_traces.jsonl` discovery with platform-aware `$XDG_STATE_HOME` / `$PLUGIN_DATA` paths and surfaces fuller error snippets in trace proposals.
 
 <details>
-<summary><strong>Previous Releases (v1.3.0 &ndash; v1.0.0)</strong></summary>
+<summary><strong>Previous Releases (v1.3.1 &ndash; v1.0.0)</strong></summary>
+
+### **v1.3.1**
+- **Cross-Platform Bundled Node.js Sidecar Launcher (`sidecars/vault_graph/launcher.mjs`)**: Runs the interactive 3D WebGL Graph side pane reliably across Windows, macOS, and Linux via Antigravity's bundled Node runtime, probing Python 3.9+ while skipping Windows Store stubs, enforcing `PYTHONUTF8=1` and hidden console windows (`windowsHide: true`), and serving a theme-adaptive setup page with live `POST /api/recheck` when Python is not yet installed.
+- **Cross-Platform Opt-In Hooks & 1-Command Antigravity Quick Start (`hooks.json`, `README.md`, `docs/index.html`, `skills/ingest/SKILL.md`)**: Adds `cmd.exe`/`sh` Python fallback chains (`python3 || py -3 || python` with `-X utf8 -B`), promotes `agy plugin install https://github.com/GoogleCloudPlatform/knowledge-compiler` (zero `pip install` needed for core workflows) to Option 1 in Quick Start, and updates `/ingest` to run pure Python 3 stdlib first with `uv --with pypdf` and native `read_file` PDF fallbacks.
 
 ### **v1.3.0**
 - **Full OKF v0.3 Interoperability (`vault-lint`, `vault-graph`, `vault-init`, `examples/starter-vault/`)**:

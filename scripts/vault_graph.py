@@ -6098,9 +6098,30 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       const vp = cardEl ? cardEl.querySelector(".md-mermaid-viewport") : null;
       if (!mModal || !mBody || !vp) return;
       const uid = cardEl.getAttribute("data-mermaid-uid") || "";
-      let svgHtml = vp.innerHTML || "";
-      if (uid) svgHtml = svgHtml.replaceAll(uid, uid + "_lb");
-      mBody.innerHTML = svgHtml;
+      if (typeof mBody.replaceChildren === "function") {
+        mBody.replaceChildren();
+      } else {
+        while (mBody.firstChild) mBody.removeChild(mBody.firstChild);
+      }
+      const svgEl = vp.querySelector ? vp.querySelector("svg") : null;
+      if (svgEl && typeof svgEl.cloneNode === "function") {
+        const clonedSvg = svgEl.cloneNode(true);
+        if (uid && typeof clonedSvg.querySelectorAll === "function") {
+          const lbUid = uid + "_lb";
+          const svgNodes = [clonedSvg, ...clonedSvg.querySelectorAll("*")];
+          const refAttrs = ["id", "marker-end", "marker-start", "clip-path", "href", "xlink:href"];
+          for (const node of svgNodes) {
+            if (!node || typeof node.getAttribute !== "function" || typeof node.setAttribute !== "function") continue;
+            for (const attr of refAttrs) {
+              const val = node.getAttribute(attr);
+              if (val && val.includes(uid)) {
+                node.setAttribute(attr, val.replaceAll(uid, lbUid));
+              }
+            }
+          }
+        }
+        mBody.appendChild(clonedSvg);
+      }
       if (mTitle) {
         mTitle.textContent = state.inspectedNode
           ? `◇ ${state.inspectedNode.label} — Diagram`
@@ -8352,6 +8373,54 @@ def _is_local_hostname(hostname: str) -> bool:
     )
 
 
+_SAFE_URI_SCHEME_TAIL_RE = re.compile(r"^[A-Za-z0-9._:/-]+$")
+
+
+def resolve_allowed_origin(
+    origin: str | None,
+    allowed_port: int | None = None,
+    *,
+    allow_any_local_port: bool = False,
+) -> str | None:
+    """Validate an Origin header and return a canonical, CR/LF-free origin string."""
+    if not origin or "\r" in origin or "\n" in origin:
+        return None
+    for prefix in _ALLOWED_URI_SCHEMES:
+        if origin.startswith(prefix):
+            tail = origin[len(prefix) :]
+            if not tail or _SAFE_URI_SCHEME_TAIL_RE.fullmatch(tail):
+                return f"{prefix}{tail}"
+            return None
+    try:
+        parsed = urllib.parse.urlparse(origin)
+    except ValueError:
+        return None
+    scheme = parsed.scheme.lower()
+    hostname = (parsed.hostname or "").lower()
+    if not hostname or scheme not in ("http", "https"):
+        return None
+    if hostname != "::1" and not _SAFE_HOSTNAME_LABEL_RE.fullmatch(hostname):
+        return None
+    port_num = parsed.port
+    expected_port = (
+        allowed_port
+        if allowed_port is not None
+        else int(os.environ.get("ANTIGRAVITY_SIDECAR_WEB_PORT", "8765"))
+    )
+    if _is_local_hostname(hostname):
+        if not allow_any_local_port and port_num != expected_port:
+            return None
+    elif not any(
+        hostname == suffix[1:] or hostname.endswith(suffix)
+        for suffix in _ALLOWED_DOMAIN_SUFFIXES
+    ):
+        return None
+    host_part = f"[{hostname}]" if ":" in hostname else hostname
+    if port_num is not None:
+        return f"{scheme}://{host_part}:{port_num}"
+    return f"{scheme}://{host_part}"
+
+
 def is_allowed_origin(
     origin: str | None,
     allowed_port: int | None = None,
@@ -8359,29 +8428,13 @@ def is_allowed_origin(
     allow_any_local_port: bool = False,
 ) -> bool:
     """Validate whether the requesting Origin header is authorized."""
-    if not origin:
-        return False
-    if origin.startswith(_ALLOWED_URI_SCHEMES):
-        return True
-    try:
-        parsed = urllib.parse.urlparse(origin)
-    except ValueError:
-        return False
-    hostname = parsed.hostname
-    if not hostname or parsed.scheme not in ("http", "https"):
-        return False
-    expected_port = (
-        allowed_port
-        if allowed_port is not None
-        else int(os.environ.get("ANTIGRAVITY_SIDECAR_WEB_PORT", "8765"))
-    )
-    if _is_local_hostname(hostname):
-        if allow_any_local_port:
-            return True
-        return parsed.port == expected_port
-    return any(
-        hostname == suffix[1:] or hostname.endswith(suffix)
-        for suffix in _ALLOWED_DOMAIN_SUFFIXES
+    return (
+        resolve_allowed_origin(
+            origin,
+            allowed_port=allowed_port,
+            allow_any_local_port=allow_any_local_port,
+        )
+        is not None
     )
 
 
@@ -8643,11 +8696,14 @@ def create_graph_request_handler(
         def _cors_headers(self) -> None:
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
-            origin = self.headers.get("Origin")
-            if is_allowed_origin(
-                origin, allowed_port=port, allow_any_local_port=sidecar_mode
-            ):
-                self.send_header("Access-Control-Allow-Origin", str(origin))
+            allowed_origin = resolve_allowed_origin(
+                self.headers.get("Origin"),
+                allowed_port=port,
+                allow_any_local_port=sidecar_mode,
+            )
+            if allowed_origin:
+                safe_origin = allowed_origin.replace("\r", "").replace("\n", "")
+                self.send_header("Access-Control-Allow-Origin", safe_origin)
                 self.send_header("Vary", "Origin")
                 self.send_header(
                     "Access-Control-Allow-Methods", "GET, POST, OPTIONS, HEAD"
@@ -9082,10 +9138,12 @@ def create_graph_request_handler(
                         "response": {"error": "notePath inside shared-okf-patterns is required"},
                     }
                     return None, int(http.HTTPStatus.BAD_REQUEST), err
-                target_path = (ce_root / note_rel).resolve()
-                try:
-                    target_path.relative_to(ce_root)
-                except ValueError:
+                base_dir = os.path.realpath(str(ce_root))
+                base_prefix = base_dir if base_dir.endswith(os.sep) else base_dir + os.sep
+                resolved_str = os.path.normpath(
+                    os.path.realpath(os.path.join(base_dir, note_rel))
+                )
+                if not resolved_str.startswith(base_prefix):
                     err = {
                         "ok": False,
                         "http_status": 403,
@@ -9093,11 +9151,12 @@ def create_graph_request_handler(
                         "response": {"error": "notePath must reside strictly inside shared-okf-patterns"},
                     }
                     return None, int(http.HTTPStatus.FORBIDDEN), err
-                file_sha = (
-                    hashlib.sha256(target_path.read_bytes()).hexdigest()
-                    if target_path.is_file()
-                    else ""
-                )
+                if os.path.isfile(resolved_str):
+                    with open(resolved_str, "rb") as note_fh:
+                        file_sha = hashlib.sha256(note_fh.read()).hexdigest()
+                else:
+                    file_sha = ""
+                target_path = Path(resolved_str)
                 cache_key = (
                     str(target_path),
                     file_sha,
@@ -9194,13 +9253,19 @@ def create_graph_request_handler(
                     note_rel = str(data.get("notePath", "")).strip()
                     if not note_rel:
                         raise ValueError("notePath is required")
-                    target_path = (ce_root / note_rel).resolve()
-                    target_path.relative_to(ce_root)
-                    file_sha = (
-                        hashlib.sha256(target_path.read_bytes()).hexdigest()
-                        if target_path.is_file()
-                        else ""
+                    base_dir = os.path.realpath(str(ce_root))
+                    base_prefix = base_dir if base_dir.endswith(os.sep) else base_dir + os.sep
+                    resolved_str = os.path.normpath(
+                        os.path.realpath(os.path.join(base_dir, note_rel))
                     )
+                    if not resolved_str.startswith(base_prefix):
+                        raise ValueError("notePath must reside strictly inside shared-okf-patterns")
+                    if os.path.isfile(resolved_str):
+                        with open(resolved_str, "rb") as note_fh:
+                            file_sha = hashlib.sha256(note_fh.read()).hexdigest()
+                    else:
+                        file_sha = ""
+                    target_path = Path(resolved_str)
                     cache_key = (
                         str(target_path),
                         file_sha,
