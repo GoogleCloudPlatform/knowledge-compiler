@@ -109,7 +109,7 @@ def _is_user_correction(text: str) -> bool:
 
 
 def _resolve_default_error_log() -> Path | None:
-    """Locate default error_traces.jsonl under XDG_STATE_HOME or plugin data dir."""
+    """Locate default error_traces.jsonl under XDG_STATE_HOME, plugin data, or harness dirs."""
     candidates: list[Path] = []
     xdg_state = (os.environ.get("XDG_STATE_HOME") or "").strip()
     if xdg_state:
@@ -125,10 +125,37 @@ def _resolve_default_error_log() -> Path | None:
             candidates.append(
                 Path(val).expanduser() / "logs" / "error_traces.jsonl"
             )
-    candidates.append(
-        Path("~/.local/share/knowledge-compiler").expanduser()
-        / "logs"
-        / "error_traces.jsonl"
+    gemini_root = Path("~/.gemini").expanduser()
+    if gemini_root.is_dir():
+        discovered_plugin_logs: list[Path] = []
+        try:
+            for child in sorted(gemini_root.iterdir()):
+                if not child.is_dir() or child.is_symlink():
+                    continue
+                cand = (
+                    child
+                    / "plugin_data"
+                    / "knowledge-compiler"
+                    / "logs"
+                    / "error_traces.jsonl"
+                )
+                if cand.is_file() and not cand.is_symlink():
+                    discovered_plugin_logs.append(cand)
+        except OSError:
+            pass
+        discovered_plugin_logs.sort(
+            key=lambda p: (p.stat().st_mtime, str(p)), reverse=True
+        )
+        candidates.extend(discovered_plugin_logs)
+    candidates.extend(
+        [
+            Path("~/.local/share/knowledge-compiler").expanduser()
+            / "logs"
+            / "error_traces.jsonl",
+            Path("~/.local/state/knowledge-compiler").expanduser()
+            / "logs"
+            / "error_traces.jsonl",
+        ]
     )
     for cand in candidates:
         if cand.is_file():
@@ -386,12 +413,17 @@ def _load_error_traces(err_path: Path) -> list[dict[str, Any]]:
             except json.JSONDecodeError:
                 continue
             if isinstance(rec, dict):
+                raw_tool = rec.get("tool_name", "unknown")
+                if isinstance(raw_tool, dict):
+                    norm_tool = str(raw_tool.get("name") or "unknown")
+                else:
+                    norm_tool = str(raw_tool or "unknown")
                 records.append(
                     {
                         "line": line_num,
                         "timestamp": rec.get("timestamp", ""),
                         "harness": rec.get("harness", ""),
-                        "tool_name": rec.get("tool_name", "unknown"),
+                        "tool_name": norm_tool,
                         "step_index": rec.get("step_index"),
                         "conversation_id": rec.get("conversation_id"),
                         "error": _redact_proposal_text(str(rec.get("error", ""))[:300]),

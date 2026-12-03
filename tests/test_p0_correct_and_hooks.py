@@ -15,6 +15,7 @@
 """Regression tests for P0-2 (vault_correct) and P0-5b (hooks & trace analysis)."""
 from __future__ import annotations
 
+import base64
 import contextlib
 import fcntl
 import hashlib
@@ -790,20 +791,21 @@ class TestP0HooksAndAnalyzeTrace(unittest.TestCase):
         adv_trace = self.tmp_dir / "adv" / "logs" / "error_traces.jsonl"
         fake_slack = "xoxb-" + "1234567890-abcdef123456"
         fake_jwt = "eyJ" + "hbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+        fake_basic = base64.b64encode(b"user:pass").decode("ascii")
         adv_payload = {
             "toolName": "run_command",
             "args": {
                 "CommandLine": (
                     f"DB_PASSWORD=hunter2 GITHUB_TOKEN=gh_plain_secret SLACK_TOKEN={fake_slack} "
                     f"id_token={fake_jwt} AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY "
-                    "curl -H 'Authorization: Basic dXNlcjpwYXNz' --password hunter3"
+                    f"curl -H 'Authorization: Basic {fake_basic}' --password hunter3"
                 ),
                 "alice@example.com": "val",
                 fake_gh: "val2",
             },
             "error": (
                 f"DB_PASSWORD=hunter2 SLACK_TOKEN={fake_slack} id_token={fake_jwt} "
-                "Authorization: Basic dXNlcjpwYXNz --password hunter3 "
+                f"Authorization: Basic {fake_basic} --password hunter3 "
                 + ("A" * 80000)
             ),
         }
@@ -815,7 +817,7 @@ class TestP0HooksAndAnalyzeTrace(unittest.TestCase):
             fake_slack,
             fake_jwt,
             "wJalrXUtnFEMI",
-            "dXNlcjpwYXNz",
+            fake_basic,
             "hunter3",
             "alice@example.com",
             fake_gh,
@@ -907,6 +909,83 @@ class TestP0HooksAndAnalyzeTrace(unittest.TestCase):
         self.assertEqual(rotated.stat().st_size, 5 * 1024 * 1024)
         self.assertLess(rot_file.stat().st_size, 4096)
 
+    def test_log_tool_failure_nested_toolcall_and_shell_result_exit_codes(self) -> None:
+        # 1. Nested toolCall dict extracts clean tool_name and redacted args
+        nested_trace = self.tmp_dir / "nested" / "logs" / "error_traces.jsonl"
+        nested_payload = {
+            "stepIdx": 12,
+            "conversationId": "conv-nested-1",
+            "toolCall": {
+                "id": "toolu_01",
+                "name": "read_file",
+                "args": {"Path": "/tmp/missing.md", "api_key": "secret_nested_key"},
+            },
+            "error": "file does not exist",
+        }
+        log_tool_failure.process_hook(nested_payload, nested_trace)
+        rec = json.loads(nested_trace.read_text(encoding="utf-8").strip())
+        self.assertEqual(rec["tool_name"], "read_file")
+        self.assertEqual(rec["args"]["Path"], "/tmp/missing.md")
+        self.assertEqual(rec["args"]["api_key"], "[REDACTED]")
+        self.assertNotIn("secret_nested_key", json.dumps(rec))
+
+        # 2. Shell non-zero exit in `result` with empty `error` IS captured (and redacted)
+        shell_trace = self.tmp_dir / "shell" / "logs" / "error_traces.jsonl"
+        shell_fail_payload = {
+            "stepIdx": 19,
+            "toolCall": {
+                "id": "toolu_02",
+                "name": "run_command",
+                "args": {"CommandLine": "curl -H 'Authorization: Bearer tok_live_999' https://example.test"},
+            },
+            "error": "",
+            "result": (
+                "Created At: 2026-11-26T18:00:00Z\n"
+                "Completed At: 2026-11-26T18:00:01Z\n"
+                "Command exited with code 2.\n\n"
+                "Command output:\n"
+                "curl: (2) failed with token=shell_secret_xyz\n"
+            ),
+        }
+        log_tool_failure.process_hook(shell_fail_payload, shell_trace)
+        self.assertTrue(shell_trace.is_file())
+        s_rec = json.loads(shell_trace.read_text(encoding="utf-8").strip())
+        self.assertEqual(s_rec["tool_name"], "run_command")
+        self.assertIn("Command exited with code 2", s_rec["error"])
+        self.assertNotIn("tok_live_999", json.dumps(s_rec))
+        self.assertNotIn("shell_secret_xyz", json.dumps(s_rec))
+
+        # 3. Shell exit code 0 mentioning "Command exited with code 1" in stdout MUST NOT log
+        ok_trace = self.tmp_dir / "shell_ok" / "logs" / "error_traces.jsonl"
+        shell_ok_payload = {
+            "stepIdx": 20,
+            "toolCall": {"id": "toolu_03", "name": "run_command", "args": {"CommandLine": "echo test"}},
+            "error": "",
+            "result": (
+                "Created At: 2026-11-26T18:00:02Z\n"
+                "Command exited with code 0.\n\n"
+                "Command output:\n"
+                "Command exited with code 1 in sample output\n"
+            ),
+        }
+        log_tool_failure.process_hook(shell_ok_payload, ok_trace)
+        self.assertFalse(ok_trace.exists())
+
+        # 4. Non-shell tool returning "Encountered error in tool execution:" in result IS captured
+        exec_err_trace = self.tmp_dir / "exec_err" / "logs" / "error_traces.jsonl"
+        log_tool_failure.process_hook(
+            {
+                "toolCall": {"name": "edit_file", "args": {"Path": "/tmp/a.md"}},
+                "error": "",
+                "result": "Encountered error in tool execution: Target not found in file",
+            },
+            exec_err_trace,
+        )
+        self.assertTrue(exec_err_trace.is_file())
+        e_rec = json.loads(exec_err_trace.read_text(encoding="utf-8").strip())
+        self.assertEqual(e_rec["tool_name"], "edit_file")
+        self.assertIn("Target not found", e_rec["error"])
+
     def test_analyze_trace_provenance_triggers_and_error_log(self) -> None:
         transcript = self.tmp_dir / "transcript.jsonl"
         err_log = self.tmp_dir / "error_traces.jsonl"
@@ -950,6 +1029,39 @@ class TestP0HooksAndAnalyzeTrace(unittest.TestCase):
             self.assertEqual(pos_rep["error_trace_count"], 1)
             self.assertEqual(pos_rep["tool_error_count"], 0)
             self.assertEqual(pos_rep["error_traces"][0]["tool_name"], "write_file")
+
+        # Auto-discovery falls back to harness plugin_data dir when XDG_STATE_HOME/PLUGIN_DATA unset,
+        # and unwraps legacy dict-valued tool_name records cleanly.
+        fake_home = self.tmp_dir / "fake_home"
+        harness_err = (
+            fake_home
+            / ".gemini"
+            / "antigravity"
+            / "plugin_data"
+            / "knowledge-compiler"
+            / "logs"
+            / "error_traces.jsonl"
+        )
+        harness_err.parent.mkdir(parents=True)
+        harness_err.write_text(
+            json.dumps({"tool_name": {"name": "read_file", "args": {}}, "error": "file does not exist"}) + "\n",
+            encoding="utf-8",
+        )
+        with patch.dict(
+            os.environ,
+            {
+                "HOME": str(fake_home),
+                "XDG_STATE_HOME": "",
+                "PLUGIN_DATA": "",
+                "ANTIGRAVITY_EXECUTABLE_DATA_DIR": "",
+                "KC_DATA_DIR": "",
+            },
+            clear=False,
+        ):
+            discovered = analyze_trace._resolve_default_error_log()
+            self.assertEqual(discovered, harness_err)
+            parsed = analyze_trace._load_error_traces(discovered)
+            self.assertEqual(parsed[0]["tool_name"], "read_file")
 
     def _init_git_repo(self, repo_dir: Path) -> None:
         repo_dir.mkdir(parents=True, exist_ok=True)

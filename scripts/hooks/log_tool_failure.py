@@ -38,6 +38,23 @@ MAX_ERROR_CHARS = 2048
 MAX_ARGS_CHARS = 4096
 _MAX_SCAN_CHARS = 16384
 _MAX_META_CHARS = 128
+_SHELL_TOOL_NAMES: frozenset[str] = frozenset({
+    "run_command",
+    "bash",
+    "shell",
+    "execute_command",
+    "terminal",
+    "run_shell_command",
+})
+_SHELL_EXIT_ZERO_RE = re.compile(
+    r"(?m)^(?:Command exited with code|Exit code:?|Process exited with code)\s+0(?:\b|\.)"
+)
+_SHELL_EXIT_ERROR_RE = re.compile(
+    r"(?m)^(?:Command exited with code|Exit code:?|Process exited with code)\s+([1-9]\d*)(?:\b|\.)"
+)
+_TOOL_EXEC_ERROR_RE = re.compile(
+    r"(?m)^Encountered error in tool execution:\s*(.+)$"
+)
 
 _SECRET_TEXT_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
@@ -219,8 +236,56 @@ def _has_symlink_target_or_parent(output_file: Path) -> bool:
     return False
 
 
-def process_hook(input_data: dict, output_file: Path) -> None:
+def _extract_tool_call(input_data: dict) -> tuple[str, object]:
+    """Extract normalized tool name and arguments from flat or nested toolCall payloads."""
+    tool_call = input_data.get("toolCall")
+    tool_call_dict = tool_call if isinstance(tool_call, dict) else {}
+
+    raw_tool_name = (
+        input_data.get("toolName")
+        or tool_call_dict.get("name")
+        or (tool_call if isinstance(tool_call, str) and tool_call.strip() else None)
+        or "unknown"
+    )
+
+    raw_args = input_data.get("args")
+    if raw_args is None or (
+        isinstance(raw_args, dict) and not raw_args and "args" in tool_call_dict
+    ):
+        raw_args = tool_call_dict.get("args", {})
+
+    return str(raw_tool_name), raw_args
+
+
+def _extract_error_signal(input_data: dict, tool_name: str) -> object:
+    """Return error payload from top-level `error` or structured failure headers in `result`."""
     raw_error = input_data.get("error")
+    if raw_error:
+        return raw_error
+
+    raw_result = input_data.get("result")
+    if not isinstance(raw_result, str) or not raw_result:
+        return None
+
+    sample = raw_result[:_MAX_SCAN_CHARS]
+    m_tool = _TOOL_EXEC_ERROR_RE.search(sample[:512])
+    if m_tool:
+        return sample[m_tool.start() :]
+
+    if tool_name.strip().lower() in _SHELL_TOOL_NAMES:
+        header = sample.split("\nCommand output:", 1)[0][:512]
+        if _SHELL_EXIT_ZERO_RE.search(header):
+            return None
+        m_exit = _SHELL_EXIT_ERROR_RE.search(header)
+        if m_exit:
+            return sample[m_exit.start() :]
+
+    return None
+
+
+def process_hook(input_data: dict, output_file: Path) -> None:
+    raw_tool_name, raw_args = _extract_tool_call(input_data)
+    raw_error = _extract_error_signal(input_data, raw_tool_name)
     if not raw_error:
         return
 
@@ -239,11 +304,10 @@ def process_hook(input_data: dict, output_file: Path) -> None:
         redacted_error = json.dumps(_redact_args(raw_error), ensure_ascii=False)
     capped_error = _truncate_text(redacted_error, MAX_ERROR_CHARS)
 
-    redacted_args = _redact_args(input_data.get("args", {}))
+    redacted_args = _redact_args(raw_args)
     capped_args = _cap_args(redacted_args, MAX_ARGS_CHARS)
 
-    raw_tool_name = input_data.get("toolName") or input_data.get("toolCall") or "unknown"
-    tool_name = _truncate_text(redact_secrets(str(raw_tool_name)), _MAX_META_CHARS)
+    tool_name = _truncate_text(redact_secrets(raw_tool_name), _MAX_META_CHARS)
     raw_conv_id = input_data.get("conversationId")
     conv_id = (
         _truncate_text(redact_secrets(str(raw_conv_id)), _MAX_META_CHARS)

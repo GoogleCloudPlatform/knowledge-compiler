@@ -4368,9 +4368,30 @@
       const vp = cardEl ? cardEl.querySelector(".md-mermaid-viewport") : null;
       if (!mModal || !mBody || !vp) return;
       const uid = cardEl.getAttribute("data-mermaid-uid") || "";
-      let svgHtml = vp.innerHTML || "";
-      if (uid) svgHtml = svgHtml.replaceAll(uid, uid + "_lb");
-      mBody.innerHTML = svgHtml;
+      if (typeof mBody.replaceChildren === "function") {
+        mBody.replaceChildren();
+      } else {
+        while (mBody.firstChild) mBody.removeChild(mBody.firstChild);
+      }
+      const svgEl = vp.querySelector ? vp.querySelector("svg") : null;
+      if (svgEl && typeof svgEl.cloneNode === "function") {
+        const clonedSvg = svgEl.cloneNode(true);
+        if (uid && typeof clonedSvg.querySelectorAll === "function") {
+          const lbUid = uid + "_lb";
+          const svgNodes = [clonedSvg, ...clonedSvg.querySelectorAll("*")];
+          const refAttrs = ["id", "marker-end", "marker-start", "clip-path", "href", "xlink:href"];
+          for (const node of svgNodes) {
+            if (!node || typeof node.getAttribute !== "function" || typeof node.setAttribute !== "function") continue;
+            for (const attr of refAttrs) {
+              const val = node.getAttribute(attr);
+              if (val && val.includes(uid)) {
+                node.setAttribute(attr, val.replaceAll(uid, lbUid));
+              }
+            }
+          }
+        }
+        mBody.appendChild(clonedSvg);
+      }
       if (mTitle) {
         mTitle.textContent = state.inspectedNode
           ? `◇ ${state.inspectedNode.label} — Diagram`
