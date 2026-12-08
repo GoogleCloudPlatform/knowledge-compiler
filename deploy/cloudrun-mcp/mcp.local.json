@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "knowledge-compiler": {
+      "type": "stdio",
+      "command": "python3",
+      "args": ["./scripts/mcp_stdio.py"],
+      "cwd": "${PLUGIN_ROOT}"
+    }
+  }
+}

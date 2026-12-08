@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "knowledge-compiler": {
+      "type": "streamable-http",
+      "url": "https://<YOUR_CLOUD_RUN_SERVICE_URL>/mcp",
+      "headers": {
+        "Authorization": "Bearer ${KC_MCP_TOKEN}"
+      }
+    }
+  }
+}

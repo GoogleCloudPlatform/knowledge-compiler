@@ -11,7 +11,7 @@
 
 <p>
   <a href="https://googlecloudplatform.github.io/knowledge-compiler/"><strong>Live 3D Demo &#8599;</strong></a> &middot;
-  <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/releases"><strong>v1.3.2</strong></a> &middot;
+  <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/releases"><strong>v1.4.0</strong></a> &middot;
   <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/actions/workflows/ci.yml"><strong>CI</strong></a> &middot;
   <a href="https://github.com/open-knowledge-format/open-knowledge-format"><strong>OKF v0.3 Strict</strong></a> &middot;
   <a href="https://okf.md/tools/#knowledge-compiler"><strong>okf.md</strong></a> &middot;
@@ -25,6 +25,7 @@
   <a href="#compile-once-consume-anywhere">OKF v0.3 Interoperability</a> &middot;
   <a href="#interactive-60-fps-webgl-workbench">WebGL Workbench</a> &middot;
   <a href="#10-portable-agent-skills-and-cli">Skills &amp; CLI</a> &middot;
+  <a href="#optional-opt-in-mcp-server">Optional MCP Server</a> &middot;
   <a href="#local-first-privacy-and-offline-proof">Offline Proof</a>
 </p>
 
@@ -186,6 +187,28 @@ Use **Knowledge Compiler** through slash commands inside your AI coding agent or
 
 ---
 
+## Optional Opt-In MCP Server
+
+Installing the base **Knowledge Compiler** plugin registers **zero** MCP servers automatically. All 10 skills, `vault-*` CLI commands, and the 3D WebGL Graph side pane work completely standalone without an MCP server, preserving local-first offline defaults and avoiding enterprise MCP allowlist prompts.
+
+When you want to expose vault tools to external MCP clients or host a shared, client-isolated team deployment in your own Google Cloud project, choose either **Agent Plugins 1.0.0 (`mcp.schema.json`)** opt-in template under [`deploy/cloudrun-mcp/`](deploy/cloudrun-mcp/README.md):
+
+<!-- mdformat off -->
+| Deployment Mode | Enabled By Default? | Transport & Runtime | Best For |
+| :--- | :---: | :--- | :--- |
+| **Standalone Plugin & CLI** | **Yes (Default)** | Local `SKILL.md` + `vault-*` CLI + loopback WebGL side pane | Individual engineers wanting zero background MCP processes and 100% offline local Markdown vaults. |
+| **Opt-In Local `stdio` MCP** | Opt-in ([`mcp.local.json`](deploy/cloudrun-mcp/mcp.local.json)) | Local `stdio` (`scripts/mcp_stdio.py`, zero external dependencies) | Connecting MCP-native desktop clients locally over stdin/stdout with zero network calls. |
+| **Opt-In Self-Hosted Cloud Run MCP** | Opt-in ([`mcp.remote.json`](deploy/cloudrun-mcp/mcp.remote.json)) | Cloud Run `streamable-http` (`POST /mcp`) + versioned GCS Managed Folders | Teams deploying a client-isolated, IAM / OIDC JWT / IAP authenticated MCP endpoint inside their own GCP project. |
+<!-- mdformat on -->
+
+Both MCP transports share the exact same 5 read-only tool names (`kc_list_notes`, `kc_query_vault`, `kc_read_note`, `kc_lint_vault`, `kc_get_graph_summary`), so bundled workflows stay compatible if you start locally and later move a team to Cloud Run. Cloud Run also supports opt-in `kc_write_note` (`KC_MCP_ALLOW_WRITES=true`) with GCS `if_generation_match` optimistic locking and zero prompt-injection tenant overrides.
+
+[![Open in Cloud Shell](https://gstatic.com/cloudssh/images/open-btn.svg)](https://console.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/GoogleCloudPlatform/knowledge-compiler&cloudshell_tutorial=deploy/cloudrun-mcp/tutorial.md)
+
+See [`deploy/cloudrun-mcp/README.md`](deploy/cloudrun-mcp/README.md) and [`deploy/cloudrun-mcp/tutorial.md`](deploy/cloudrun-mcp/tutorial.md) for architecture details, Terraform variables, and step-by-step setup.
+
+---
+
 ## Local-First Privacy and Offline Proof
 
 - **100% Local Default Operation**: All Markdown notes (`wiki/`, `index.md`, `log.md`), SHA-256 caches (`.ingest_cache.json`), and local WebGL views stay strictly on your filesystem and `127.0.0.1`.
@@ -205,6 +228,7 @@ Use **Knowledge Compiler** through slash commands inside your AI coding agent or
   - `wikiskill-error-recorder` (`PostToolUse`, **disabled by default**): Enable via `vault-hooks enable --hooks wikiskill` to capture redacted local tool failure diagnostics in `$XDG_STATE_HOME/knowledge-compiler/logs/error_traces.jsonl` (`~/.local/state/knowledge-compiler/logs/error_traces.jsonl`).
   - `vault-session-start` & `vault-stop-hook` (**disabled by default**): Enable via `vault-hooks enable` for users who explicitly back their vault with a Git `origin` remote (with OKF-aware union rebasing for `log.md` and `index.md`).
 - **1 Interactive Sidecar (`sidecars/vault_graph`)**: Local loopback 2D/3D WebGL Knowledge Graph server (`127.0.0.1:8765`).
+- **Zero Auto-Spawned MCP Servers (Opt-In Templates in `deploy/cloudrun-mcp/`)**: Base installs ship zero root `mcp.json` / `mcp_config.json` files. Teams that want MCP can opt in via Agent Plugins 1.0.0 templates [`deploy/cloudrun-mcp/mcp.local.json`](deploy/cloudrun-mcp/mcp.local.json) (local zero-dependency `stdio` via `scripts/mcp_stdio.py`) or [`deploy/cloudrun-mcp/mcp.remote.json`](deploy/cloudrun-mcp/mcp.remote.json) (self-hosted, tenant-isolated Cloud Run `streamable-http` with Terraform, versioned GCS Managed Folders, `Dockerfile`, `cloudbuild.yaml`, and Cloud Shell [`tutorial.md`](deploy/cloudrun-mcp/tutorial.md)).
 - **1 Clean-Room Starter Vault (`examples/starter-vault/`)**: 21-note / 32-file OKF v0.3 reference bundle passing official `validate.py --strict` with zero errors.
 
 </details>
@@ -223,13 +247,18 @@ Use **Knowledge Compiler** through slash commands inside your AI coding agent or
 
 ## Release History
 
-### **v1.3.2** (`Latest`)
+### **v1.4.0** (`Latest`)
+- **Opt-In Tenant-Isolated Cloud Run MCP Server & Terraform Deployment (`deploy/cloudrun-mcp/`)**: Adds a self-hosted **Model Context Protocol (`2025-06-18`)** Streamable HTTP server (`POST /mcp`, `GET /graph`, `GET /healthz`) backed by versioned Cloud Storage (GCS) Managed Folders (`tenants/<verified_tenant_id>/` + optional read-only `shared/`), fail-closed authentication (`iam_single_tenant`, `oauth_jwt` with asymmetric `RS*`/`ES*`/`EdDSA` verification, and `iap`), strict POSIX path containment, opt-in `kc_write_note` with `if_generation_match` optimistic locking, Terraform modules, `Dockerfile`, `cloudbuild.yaml`, and an interactive Cloud Shell [`tutorial.md`](deploy/cloudrun-mcp/tutorial.md).
+- **Zero-Dependency Local `stdio` MCP Server & Opt-In Agent Plugins 1.0.0 Templates (`scripts/mcp_stdio.py`, `deploy/cloudrun-mcp/mcp.local.json`, `deploy/cloudrun-mcp/mcp.remote.json`)**: Ships matching **Agent Plugins 1.0.0 (`mcp.schema.json`)** templates sharing the exact same 5 read-only tool names (`kc_list_notes`, `kc_query_vault`, `kc_read_note`, `kc_lint_vault`, `kc_get_graph_summary`) across local `stdio` and hosted Cloud Run `streamable-http`.
+- **Zero-Auto-Spawn Default Guarantee (`tests/test_cloudrun_mcp.py`)**: Installing the base plugin registers **zero** MCP servers automatically so all 10 skills, CLI tools, and the 3D WebGL Graph side pane stay 100% standalone and offline unless you explicitly opt in.
+
+<details>
+<summary><strong>Previous Releases (v1.3.2 &ndash; v1.0.0)</strong></summary>
+
+### **v1.3.2**
 - **WebGL Graph UI Polish & Direct SVG DOM Cloning (`vault-graph`, `docs/demo.html`)**: Adds clean H1/directory titles for frontmatter-free sub-indexes, styled GitHub callout badges (`[!NOTE]`/`[!WARNING]`/`[!TIP]`), 2-hop visible reach stats, wider 3D orbit spacing, and direct SVG DOM cloning (`cloneNode`) in the Mermaid diagram lightbox.
 - **Stdlib HTML Parsing, Linear Tag Matching & Code Quality (`extract_source.py`, `sync_patterns.py`, `vault_graph.py`, `launcher.mjs`)**: Migrates URL HTML text/title extraction to Python's stdlib `html.parser.HTMLParser`, replaces nested-quantifier tag matching with a linear-time parser, canonicalizes local CORS origin handling and path containment checks, omits raw matched tokens from egress diagnostics, and generates synthetic test fixtures dynamically at runtime.
 - **Cross-Platform Hook Telemetry Discovery (`analyze_trace.py`, `log_tool_failure.py`, `skills/wikiskill/SKILL.md`)**: Aligns `error_traces.jsonl` discovery with platform-aware `$XDG_STATE_HOME` / `$PLUGIN_DATA` paths and surfaces fuller error snippets in trace proposals.
-
-<details>
-<summary><strong>Previous Releases (v1.3.1 &ndash; v1.0.0)</strong></summary>
 
 ### **v1.3.1**
 - **Cross-Platform Bundled Node.js Sidecar Launcher (`sidecars/vault_graph/launcher.mjs`)**: Runs the interactive 3D WebGL Graph side pane reliably across Windows, macOS, and Linux via Antigravity's bundled Node runtime, probing Python 3.9+ while skipping Windows Store stubs, enforcing `PYTHONUTF8=1` and hidden console windows (`windowsHide: true`), and serving a theme-adaptive setup page with live `POST /api/recheck` when Python is not yet installed.
