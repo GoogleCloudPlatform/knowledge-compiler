@@ -575,6 +575,31 @@ limitations under the License.
     }
     .proof-notes li { margin-bottom: 6px; }
 
+    .mcp-callout {
+      margin-top: 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 24px;
+      box-shadow: var(--shadow-sm);
+    }
+    .mcp-badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--primary);
+      background: var(--primary-soft);
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    .mcp-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
     .site-footer {
       margin-top: 32px;
       padding: 32px 0 48px;
@@ -625,13 +650,14 @@ limitations under the License.
       <a class="brand" href="#top">
         <img src="assets/logo.svg" alt="Knowledge Compiler logo" />
         <span>Knowledge Compiler</span>
-        <span class="version-tag">v1.3.2</span>
+        <span class="version-tag">v1.4.0</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
         <a href="#live-demo">Live Demo</a>
         <a href="#okf-interoperability">OKF v0.3</a>
         <a href="#quick-start">Quick Start</a>
         <a href="#skills-cli">Skills &amp; CLI</a>
+        <a href="#optional-mcp">Optional MCP</a>
         <a href="#offline-proof">Offline Proof</a>
       </nav>
       <a class="btn btn-secondary btn-sm" href="https://github.com/GoogleCloudPlatform/knowledge-compiler" target="_blank" rel="noopener">GitHub &#8599;</a>
@@ -765,6 +791,7 @@ limitations under the License.
               <button class="tab-btn" role="tab" id="tab-starter" aria-selected="false" aria-controls="pane-starter" type="button">2. CLI &amp; Starter Vault</button>
               <button class="tab-btn" role="tab" id="tab-new" aria-selected="false" aria-controls="pane-new" type="button">3. New OKF v0.3 Vault</button>
               <button class="tab-btn" role="tab" id="tab-migrate" aria-selected="false" aria-controls="pane-migrate" type="button">4. Upgrade v0.2 &rarr; v0.3</button>
+              <button class="tab-btn" role="tab" id="tab-mcp" aria-selected="false" aria-controls="pane-mcp" type="button">5. Optional MCP Server</button>
             </div>
             <button class="copy-btn" id="copy-quickstart-btn" type="button">Copy</button>
           </div>
@@ -804,6 +831,14 @@ vault-lint ~/KnowledgeVault --fix --migrate-v03
 
 # Optional: convert Obsidian [[wikilinks]] into portable OKF v0.3 relative Markdown links
 vault-lint ~/KnowledgeVault --fix --migrate-v03 --portable-links</code></pre>
+
+          <pre class="code-pane" id="pane-mcp" role="tabpanel" aria-labelledby="tab-mcp"><code># Base installs register ZERO MCP servers automatically (100% opt-in)
+# Option A: Run the zero-dependency local stdio MCP server (see deploy/cloudrun-mcp/mcp.local.json)
+KC_VAULT_PATH=./examples/starter-vault python3 scripts/mcp_stdio.py
+
+# Option B: Deploy the tenant-isolated Cloud Run + GCS Managed Folders MCP server
+# Guided walkthrough: deploy/cloudrun-mcp/tutorial.md (Terraform + mcp.remote.json)
+cd deploy/cloudrun-mcp/terraform &amp;&amp; terraform init &amp;&amp; terraform apply</code></pre>
         </div>
       </div>
     </section>
@@ -880,6 +915,66 @@ vault-lint ~/KnowledgeVault --fix --migrate-v03 --portable-links</code></pre>
       </div>
     </section>
 
+    <section id="optional-mcp">
+      <div class="container">
+        <div class="section-head">
+          <h2>Optional Opt-In MCP Server</h2>
+          <p>
+            Installing the base plugin registers <strong>zero</strong> MCP servers automatically. Stay 100% standalone and offline, or opt in to local <code>stdio</code> or a self-hosted, client-isolated Cloud Run MCP server inside your own Google Cloud project.
+          </p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Deployment Mode</th>
+                <th>Default</th>
+                <th>Transport &amp; Runtime</th>
+                <th>Best For</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Standalone Plugin &amp; CLI</td>
+                <td><strong>Enabled</strong></td>
+                <td>Local <code>SKILL.md</code> + <code>vault-*</code> CLI + loopback WebGL side pane</td>
+                <td>Individual engineers wanting zero background MCP servers and 100% offline Markdown vaults.</td>
+              </tr>
+              <tr>
+                <td>Opt-In Local <code>stdio</code> MCP</td>
+                <td>Opt-in (<a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/main/deploy/cloudrun-mcp/mcp.local.json" target="_blank" rel="noopener"><code>mcp.local.json</code></a>)</td>
+                <td>Zero-dependency <code>scripts/mcp_stdio.py</code> over stdin/stdout</td>
+                <td>Connecting MCP-native desktop clients locally with zero network calls or extra packages.</td>
+              </tr>
+              <tr>
+                <td>Opt-In Cloud Run MCP</td>
+                <td>Opt-in (<a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/main/deploy/cloudrun-mcp/mcp.remote.json" target="_blank" rel="noopener"><code>mcp.remote.json</code></a>)</td>
+                <td>Cloud Run <code>streamable-http</code> (<code>POST /mcp</code>) + versioned GCS Managed Folders</td>
+                <td>Teams deploying a client-isolated, IAM / OIDC JWT / IAP authenticated MCP endpoint in their own GCP project.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="mcp-callout">
+          <span class="mcp-badge">Agent Plugins 1.0.0 &middot; Tenant-Isolated by Design</span>
+          <ul class="proof-notes" style="margin-top: 4px;">
+            <li><strong>Identical 5-tool read-only contract across local &amp; cloud</strong>: <code>kc_list_notes</code>, <code>kc_query_vault</code>, <code>kc_read_note</code>, <code>kc_lint_vault</code>, and <code>kc_get_graph_summary</code> work identically over local <code>stdio</code> and Cloud Run <code>streamable-http</code>.</li>
+            <li><strong>Fail-closed isolation &amp; optimistic locking on Cloud Run</strong>: Scopes every request strictly to <code>tenants/&lt;verified_tenant_id&gt;/</code> via Cloud Run IAM, asymmetric OIDC JWT (<code>RS*</code>/<code>ES*</code>/<code>EdDSA</code>), or IAP, rejects client-supplied <code>tenant_id</code> overrides (<code>-32602</code>), and gates opt-in <code>kc_write_note</code> behind GCS <code>if_generation_match</code>.</li>
+          </ul>
+          <div class="mcp-actions">
+            <a class="btn btn-primary" href="https://console.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/GoogleCloudPlatform/knowledge-compiler&amp;cloudshell_tutorial=deploy/cloudrun-mcp/tutorial.md" target="_blank" rel="noopener">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+              Open in Cloud Shell &#8599;
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/main/deploy/cloudrun-mcp/README.md" target="_blank" rel="noopener">Architecture &amp; Terraform &#8599;</a>
+            <a class="btn btn-secondary" href="https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/main/deploy/cloudrun-mcp/tutorial.md" target="_blank" rel="noopener">5-Minute Walkthrough &#8599;</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="offline-proof">
       <div class="container">
         <div class="section-head">
@@ -900,6 +995,7 @@ vault-lint ~/KnowledgeVault --fix --migrate-v03 --portable-links</code></pre>
           </div>
           <ul class="proof-notes">
             <li><strong>All 3 lifecycle hooks ship disabled by default</strong> and require explicit opt-in via <code>vault-hooks enable</code>.</li>
+            <li><strong>Zero MCP servers auto-spawned on install</strong>: local <code>stdio</code> and Cloud Run <code>streamable-http</code> templates under <code>deploy/cloudrun-mcp/</code> are strictly opt-in.</li>
             <li><strong>Explicit user-initiated network calls only</strong>: HTTP(S) URLs passed to <code>vault-extract</code>, <code>vault-lint --check-okf-upstream</code>, <code>vault-sync-patterns share --open-pr</code>, or opt-in Git <code>origin</code> sync hooks.</li>
           </ul>
         </div>
@@ -912,7 +1008,7 @@ vault-lint ~/KnowledgeVault --fix --migrate-v03 --portable-links</code></pre>
       <div class="footer-inner">
         <div class="footer-links">
           <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler" target="_blank" rel="noopener">GitHub Repository</a>
-          <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/releases" target="_blank" rel="noopener">Releases (v1.3.2)</a>
+          <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/releases" target="_blank" rel="noopener">Releases (v1.4.0)</a>
           <a href="https://github.com/open-knowledge-format/open-knowledge-format" target="_blank" rel="noopener">OKF v0.3 Spec</a>
           <a href="https://okf.md/tools/#knowledge-compiler" target="_blank" rel="noopener">okf.md Listing</a>
           <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/main/STABILITY.md" target="_blank" rel="noopener">Stability</a>

@@ -31,5 +31,14 @@ htmlcov/
 scratch/
 tmp/
 *.tmp
+
+# Terraform & local MCP test vaults
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl
+local_mcp_vaults/
 # Staging sentinel
 .kc_oss_release
