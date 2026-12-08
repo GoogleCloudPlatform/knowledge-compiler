@@ -38,8 +38,10 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import sys
 from typing import Any, Mapping
+import urllib.parse
 
 DEPLOY_DIR = Path(__file__).resolve().parent
 REPO_ROOT = DEPLOY_DIR.parent.parent
@@ -76,6 +78,43 @@ MCP_APP_MIME = "text/html;profile=mcp-app"
 _FORBIDDEN_TENANT_ARG_KEYS = frozenset(
     {"tenant", "tenant_id", "org_id", "client_id", "bucket", "vault_root"}
 )
+_SAFE_ORIGIN_HOST_RE = re.compile(r"^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$")
+
+
+def _canonicalize_origin(raw_origin: str | None) -> str | None:
+    """Validate and canonicalize an HTTP(S) Origin into a CR/LF-free ASCII string."""
+    if not raw_origin or "\r" in raw_origin or "\n" in raw_origin:
+        return None
+    cleaned = raw_origin.strip()
+    if not cleaned or any(ord(ch) < 33 or ord(ch) > 126 for ch in cleaned):
+        return None
+    try:
+        parsed = urllib.parse.urlparse(cleaned)
+    except ValueError:
+        return None
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https"):
+        return None
+    if (
+        parsed.username is not None
+        or parsed.password is not None
+        or parsed.path
+        or parsed.params
+        or parsed.query
+        or parsed.fragment
+    ):
+        return None
+    hostname = (parsed.hostname or "").lower()
+    if not hostname or (hostname != "::1" and not _SAFE_ORIGIN_HOST_RE.fullmatch(hostname)):
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    host_out = f"[{hostname}]" if ":" in hostname else hostname
+    if port is not None:
+        return f"{scheme}://{host_out}:{port}"
+    return f"{scheme}://{host_out}"
 
 
 def _jsonrpc_ok(req_id: Any, result: dict[str, Any]) -> dict[str, Any]:
@@ -117,7 +156,20 @@ class KnowledgeCompilerMcpApp:
         self.store = store
         self.allow_writes = allow_writes
         self.enable_shared_patterns = enable_shared_patterns
-        self.allowed_origins = allowed_origins
+        canonical_origins: dict[str, str] = {}
+        for item in allowed_origins:
+            canon = _canonicalize_origin(item)
+            if canon is not None:
+                canonical_origins[canon] = canon
+        self._allowed_origin_map = canonical_origins
+        self.allowed_origins = frozenset(canonical_origins)
+
+    def resolve_allowed_origin(self, raw_origin: str | None) -> str | None:
+        """Return the server-configured canonical origin if allowed, else None."""
+        canon = _canonicalize_origin(raw_origin)
+        if canon is None:
+            return None
+        return self._allowed_origin_map.get(canon)
 
     def list_tools(self) -> list[dict[str, Any]]:
         """Return MCP tool definitions scoped to this server's configuration."""
@@ -637,9 +689,13 @@ def create_http_handler(app: KnowledgeCompilerMcpApp) -> type[BaseHTTPRequestHan
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Referrer-Policy", "no-referrer")
-            origin = self.headers.get("Origin") or ""
-            if origin and origin in app.allowed_origins:
-                self.send_header("Access-Control-Allow-Origin", origin)
+            allowed_origin = app.resolve_allowed_origin(self.headers.get("Origin"))
+            if (
+                allowed_origin is not None
+                and "\r" not in allowed_origin
+                and "\n" not in allowed_origin
+            ):
+                self.send_header("Access-Control-Allow-Origin", allowed_origin)
                 self.send_header("Vary", "Origin")
                 self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
                 self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
@@ -692,8 +748,7 @@ def create_http_handler(app: KnowledgeCompilerMcpApp) -> type[BaseHTTPRequestHan
                 return None
 
         def do_OPTIONS(self) -> None:  # noqa: N802
-            origin = self.headers.get("Origin") or ""
-            if not origin or origin not in app.allowed_origins:
+            if app.resolve_allowed_origin(self.headers.get("Origin")) is None:
                 self.send_response(403)
                 self._write_security_headers()
                 self.send_header("Content-Length", "0")

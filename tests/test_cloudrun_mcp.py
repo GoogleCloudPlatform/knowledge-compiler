@@ -70,7 +70,7 @@ except Exception:
     HAS_CRYPTO_JWT = False
 
 
-def _seed_tenant_vault(root: Path, tenant_id: str, secret_phrase: str, topic_title: str) -> None:
+def _seed_tenant_vault(root: Path, tenant_id: str, marker_phrase: str, topic_title: str) -> None:
     t_dir = root / "tenants" / tenant_id
     (t_dir / "wiki" / "concepts").mkdir(parents=True, exist_ok=True)
     (t_dir / "raw").mkdir(parents=True, exist_ok=True)
@@ -101,7 +101,7 @@ def _seed_tenant_vault(root: Path, tenant_id: str, secret_phrase: str, topic_tit
         '    resource: "../../raw/source.md"\n'
         "---\n"
         f"# {topic_title}\n\n"
-        f"Isolated knowledge note containing token `{secret_phrase}`.\n",
+        f"Isolated knowledge note containing marker `{marker_phrase}`.\n",
         encoding="utf-8",
     )
     (t_dir / "raw" / "source.md").write_text(
@@ -238,6 +238,28 @@ class TestTenantAuthAndPathSecurity(unittest.TestCase):
             validate_writable_rel_path("wiki/concepts/NewNote.md"),
             "wiki/concepts/NewNote.md",
         )
+
+    def test_cors_origin_canonicalization_blocks_crlf_injection(self) -> None:
+        tmp_dir = Path(tempfile.mkdtemp(prefix="kc_cors_"))
+        self.addCleanup(shutil.rmtree, tmp_dir, True)
+        app = KnowledgeCompilerMcpApp(
+            authenticator=TenantAuthenticator(
+                AuthConfig(auth_mode="iam_single_tenant", single_tenant_id="default-tenant")
+            ),
+            store=LocalTenantVaultStore(tmp_dir),
+            allowed_origins=frozenset(
+                {"https://App.Example.com", "https://evil.example\r\nX-Injected: 1"}
+            ),
+        )
+        self.assertEqual(
+            app.resolve_allowed_origin("https://app.example.com"),
+            "https://app.example.com",
+        )
+        self.assertIsNone(
+            app.resolve_allowed_origin("https://app.example.com\r\nX-Injected: 1")
+        )
+        self.assertIsNone(app.resolve_allowed_origin("https://evil.example"))
+        self.assertIsNone(app.resolve_allowed_origin("https://app.example.com/path"))
 
 
 class TestGcsTenantVaultStore(unittest.TestCase):
