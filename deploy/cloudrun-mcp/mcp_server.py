@@ -368,11 +368,14 @@ class KnowledgeCompilerMcpApp:
             if (shared_dir is not None and shared_dir.is_dir())
             else (tenant_dir / ".kc_no_shared_plane")
         )
-        return build_vault_graph(
+        graph_data = build_vault_graph(
             tenant_dir,
             effective_shared,
             include_ace_brain=False,
         )
+        graph_data["vaultName"] = auth.tenant_id
+        graph_data["hasRemoteTier"] = False
+        return graph_data
 
     def render_tenant_graph_html(self, auth: AuthContext) -> str:
         """Build standalone 2D/3D WebGL graph HTML strictly for `auth.tenant_id`."""

@@ -634,11 +634,15 @@ class TestMultiTenantMcpHttpIsolation(unittest.TestCase):
         self.assertGreaterEqual(graph_sc["edge_count"], 1)
         self.assertIn("edge_type_counts", graph_sc)
 
-        # Graph endpoint serves HTML strictly for alpha (never mentions beta)
+        # Graph endpoint serves HTML strictly for alpha (never mentions beta),
+        # uses the verified tenant slug as vaultName (not a temp cache hash),
+        # and disables remote-tier UI toggles on Cloud Run.
         status, hdrs, html_body = self._request("GET", "/graph", token=alpha_tok)
         self.assertEqual(status, 200)
         self.assertIn("Alpha Architecture", html_body)
         self.assertNotIn("Beta Architecture", html_body)
+        self.assertIn('"vaultName": "alpha"', html_body)
+        self.assertIn('"hasRemoteTier": false', html_body)
         self.assertIn("connect-src 'none'", hdrs.get("Content-Security-Policy", ""))
 
         # MCP resources/read for index and graph-explorer
