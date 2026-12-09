@@ -41,13 +41,13 @@ variable "container_image" {
 }
 
 variable "auth_mode" {
-  description = "Authentication mode: 'iam_single_tenant' (Cloud Run IAM), 'oauth_jwt' (OIDC multi-tenant JWT), or 'iap' (Identity-Aware Proxy)."
+  description = "Authentication mode: 'iam_single_tenant' (Cloud Run IAM), 'oauth_jwt' (OIDC multi-tenant JWT), 'google_oauth' (Google OAuth 2.0 access token via tokeninfo), or 'iap' (Identity-Aware Proxy)."
   type        = string
   default     = "iam_single_tenant"
 
   validation {
-    condition     = contains(["iam_single_tenant", "oauth_jwt", "iap"], var.auth_mode)
-    error_message = "auth_mode must be one of 'iam_single_tenant', 'oauth_jwt', or 'iap'."
+    condition     = contains(["iam_single_tenant", "oauth_jwt", "google_oauth", "iap"], var.auth_mode)
+    error_message = "auth_mode must be one of 'iam_single_tenant', 'oauth_jwt', 'google_oauth', or 'iap'."
   }
 }
 
@@ -93,9 +93,21 @@ variable "iap_audience" {
 }
 
 variable "allowed_tenants" {
-  description = "Optional explicit allowlist of tenant IDs permitted to access this MCP endpoint."
+  description = "Optional explicit allowlist of tenant IDs permitted to access this MCP endpoint (recommended for oauth_jwt and google_oauth)."
   type        = list(string)
   default     = []
+}
+
+variable "oauth_client_ids" {
+  description = "Optional explicit allowlist of OAuth 2.0 client IDs (aud/azp) permitted in google_oauth mode."
+  type        = list(string)
+  default     = []
+}
+
+variable "subject_tenant_map" {
+  description = "Optional map of verified user email/sub to tenant slug (KC_MCP_SUBJECT_TENANT_MAP)."
+  type        = map(string)
+  default     = {}
 }
 
 variable "initial_tenants" {
@@ -110,13 +122,13 @@ variable "initial_tenants" {
 }
 
 variable "allow_unauthenticated_invoker" {
-  description = "Grant roles/run.invoker to allUsers ONLY when auth_mode == 'oauth_jwt' so Cloud Run delegates auth to in-app JWT verification. Keep false for IAM/IAP deployments."
+  description = "Disable Cloud Run's front-door IAM invoker check (invoker_iam_disabled = true) ONLY when auth_mode is 'oauth_jwt' or 'google_oauth' so Cloud Run delegates Bearer token verification to in-app auth without requiring an allUsers IAM binding. Keep false for IAM/IAP deployments."
   type        = bool
   default     = false
 
   validation {
-    condition     = !var.allow_unauthenticated_invoker || var.auth_mode == "oauth_jwt"
-    error_message = "allow_unauthenticated_invoker may only be true when auth_mode == 'oauth_jwt'."
+    condition     = !var.allow_unauthenticated_invoker || contains(["oauth_jwt", "google_oauth"], var.auth_mode)
+    error_message = "allow_unauthenticated_invoker may only be true when auth_mode is 'oauth_jwt' or 'google_oauth'."
   }
 }
 

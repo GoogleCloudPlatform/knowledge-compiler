@@ -190,6 +190,8 @@ class TestTenantAuthAndPathSecurity(unittest.TestCase):
         with self.assertRaises(ValueError):
             TenantAuthenticator(AuthConfig(auth_mode="oauth_jwt"))
         with self.assertRaises(ValueError):
+            TenantAuthenticator(AuthConfig(auth_mode="google_oauth"))
+        with self.assertRaises(ValueError):
             TenantAuthenticator(AuthConfig(auth_mode="iam_single_tenant"))
         with self.assertRaises(ValueError):
             TenantAuthenticator(AuthConfig(auth_mode="iap"))
@@ -260,6 +262,77 @@ class TestTenantAuthAndPathSecurity(unittest.TestCase):
         )
         self.assertIsNone(app.resolve_allowed_origin("https://evil.example"))
         self.assertIsNone(app.resolve_allowed_origin("https://app.example.com/path"))
+
+    def test_google_oauth_mode_verifies_bearer_and_isolates_domain_tenants(self) -> None:
+        calls = {"count": 0}
+
+        def fake_tokeninfo(bearer: str) -> dict[str, Any]:
+            calls["count"] += 1
+            if bearer == "valid-acme-bearer":
+                return {
+                    "sub": "10001",
+                    "email": "alice@acme.example.com",
+                    "email_verified": "true",
+                    "aud": "client-123.apps.googleusercontent.com",
+                    "expires_in": "1800",
+                }
+            if bearer == "unverified-bearer":
+                return {
+                    "sub": "10002",
+                    "email": "bob@acme.example.com",
+                    "email_verified": "false",
+                    "aud": "client-123.apps.googleusercontent.com",
+                    "expires_in": "1800",
+                }
+            if bearer == "wrong-client-bearer":
+                return {
+                    "sub": "10003",
+                    "email": "alice@acme.example.com",
+                    "email_verified": "true",
+                    "aud": "other-client.apps.googleusercontent.com",
+                    "expires_in": "1800",
+                }
+            if bearer == "other-domain-bearer":
+                return {
+                    "sub": "10004",
+                    "email": "carol@other.example.com",
+                    "email_verified": "true",
+                    "aud": "client-123.apps.googleusercontent.com",
+                    "expires_in": "1800",
+                }
+            raise AuthError("OAuth tokeninfo rejected token", status_code=401)
+
+        cfg = AuthConfig.from_env(
+            {
+                "KC_MCP_AUTH_MODE": "google_oauth",
+                "KC_MCP_ALLOWED_TENANTS": "acme-example-com",
+                "KC_MCP_OAUTH_CLIENT_IDS": "client-123.apps.googleusercontent.com",
+            }
+        )
+        self.assertEqual(cfg.tenant_claim, "hd")
+        auth = TenantAuthenticator(cfg, tokeninfo_resolver=fake_tokeninfo)
+
+        ctx1 = auth.authenticate({"Authorization": "Bearer valid-acme-bearer"})
+        self.assertEqual(ctx1.tenant_id, "acme-example-com")
+        self.assertEqual(ctx1.auth_mode, "google_oauth")
+        self.assertEqual(ctx1.email, "alice@acme.example.com")
+        self.assertEqual(calls["count"], 1)
+
+        # Second call hits SHA-256 TTL cache without calling tokeninfo again
+        ctx2 = auth.authenticate({"Authorization": "Bearer valid-acme-bearer"})
+        self.assertEqual(ctx2.tenant_id, "acme-example-com")
+        self.assertEqual(calls["count"], 1)
+
+        for bad_hdr, expected_code in (
+            ({}, 401),
+            ({"Authorization": "Bearer unverified-bearer"}, 401),
+            ({"Authorization": "Bearer wrong-client-bearer"}, 403),
+            ({"Authorization": "Bearer other-domain-bearer"}, 403),
+            ({"Authorization": "Bearer unknown-bearer"}, 401),
+        ):
+            with self.assertRaises(AuthError) as cm:
+                auth.authenticate(bad_hdr)
+            self.assertEqual(cm.exception.status_code, expected_code)
 
 
 class TestGcsTenantVaultStore(unittest.TestCase):
@@ -538,6 +611,29 @@ class TestMultiTenantMcpHttpIsolation(unittest.TestCase):
         self.assertEqual(lint_sc["tenant_id"], "alpha")
         self.assertGreaterEqual(lint_sc["total_wiki_notes"], 1)
 
+        # GET /mcp returns spec-compliant 405 Method Not Allowed with Allow header
+        status, hdrs, _ = self._request("GET", "/mcp", token=alpha_tok)
+        self.assertEqual(status, 405)
+        self.assertIn("POST", hdrs.get("Allow", ""))
+
+        # kc_get_graph_summary reports non-zero edges and merges shared plane
+        status, _, raw = self._request(
+            "POST",
+            "/mcp",
+            token=alpha_tok,
+            body={
+                "jsonrpc": "2.0",
+                "id": 105,
+                "method": "tools/call",
+                "params": {"name": "kc_get_graph_summary", "arguments": {"top_k": 5}},
+            },
+        )
+        self.assertEqual(status, 200)
+        graph_sc = json.loads(raw)["result"]["structuredContent"]
+        self.assertEqual(graph_sc["tenant_id"], "alpha")
+        self.assertGreaterEqual(graph_sc["edge_count"], 1)
+        self.assertIn("edge_type_counts", graph_sc)
+
         # Graph endpoint serves HTML strictly for alpha (never mentions beta)
         status, hdrs, html_body = self._request("GET", "/graph", token=alpha_tok)
         self.assertEqual(status, 200)
@@ -739,6 +835,12 @@ class TestAgentPluginsMcpPackagingAndStdio(unittest.TestCase):
                 "method": "resources/read",
                 "params": {"uri": "okf://vault/index.md"},
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "tools/call",
+                "params": {"name": "kc_get_graph_summary", "arguments": {"top_k": 5}},
+            },
         ]
         stdin_payload = "\n".join(json.dumps(r) for r in requests) + "\n"
         env = dict(sys.modules["os"].environ)
@@ -753,7 +855,7 @@ class TestAgentPluginsMcpPackagingAndStdio(unittest.TestCase):
             check=True,
         )
         responses = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
-        self.assertEqual(len(responses), 6)
+        self.assertEqual(len(responses), 7)
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "knowledge-compiler")
         self.assertEqual(len(responses[1]["result"]["tools"]), 5)
         self.assertGreaterEqual(
@@ -762,6 +864,10 @@ class TestAgentPluginsMcpPackagingAndStdio(unittest.TestCase):
         self.assertTrue(responses[3]["result"]["structuredContent"]["is_healthy"])
         self.assertEqual(responses[4]["error"]["code"], -32602)
         self.assertIn("index.md", responses[5]["result"]["contents"][0]["uri"])
+        graph_sc = responses[6]["result"]["structuredContent"]
+        self.assertEqual(graph_sc["node_count"], 32)
+        self.assertGreaterEqual(graph_sc["edge_count"], 200)
+        self.assertIn("edge_type_counts", graph_sc)
 
 
 if __name__ == "__main__":

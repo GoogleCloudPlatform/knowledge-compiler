@@ -23,6 +23,13 @@ single_tenant_id              = "default-tenant"
 initial_tenants               = ["default-tenant"]
 allow_unauthenticated_invoker = false
 
+# Google OAuth 2.0 access-token mode (for OAuth 2.0 MCP platforms; sets invoker_iam_disabled = true):
+# auth_mode                     = "google_oauth"
+# allowed_tenants               = ["acme-example-com"]
+# initial_tenants               = ["acme-example-com"]
+# oauth_client_ids              = ["your-oauth-client-id.apps.googleusercontent.com"]
+# allow_unauthenticated_invoker = true
+
 # Multi-tenant OIDC JWT mode example (uncomment to switch):
 # auth_mode                     = "oauth_jwt"
 # oidc_issuer                   = "https://accounts.google.com"
