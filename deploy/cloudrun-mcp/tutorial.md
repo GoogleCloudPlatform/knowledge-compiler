@@ -81,28 +81,29 @@ terraform apply \
 ```
 
 > **Multi-tenant OIDC JWT or Google OAuth 2.0 mode:**
-> - For **Google OAuth 2.0** access-token clients (validating `Authorization: Bearer ya29...` via `oauth2.googleapis.com/tokeninfo` and scoping each verified email domain to `tenants/<domain-slug>/`): pass `-var="auth_mode=google_oauth"`, `-var="allow_unauthenticated_invoker=true"` (sets Cloud Run `invoker_iam_disabled = true`, no `allUsers` IAM binding needed), `-var='allowed_tenants=["example-com"]'`, and `-var='initial_tenants=["example-com"]'`.
+> - For **Google OAuth 2.0** access-token clients (validating `Authorization: Bearer ya29...` via `oauth2.googleapis.com/tokeninfo` and scoping each verified email domain to `tenants/<domain-slug>/`): pass `-var="auth_mode=google_oauth"`, `-var="allow_unauthenticated_invoker=true"` (sets Cloud Run `invoker_iam_disabled = true`, no `allUsers` IAM binding needed), `-var='allowed_tenants=["example-com"]'`, `-var='initial_tenants=["example-com"]'`, and optionally `-var='oauth_client_ids=["<client-id>.apps.googleusercontent.com"]'` to pin accepted OAuth clients.
 > - For **OIDC JWT** providers (Microsoft Entra ID, Okta, Auth0, Google OIDC): pass `-var="auth_mode=oauth_jwt"`, `-var="allow_unauthenticated_invoker=true"`, `-var="oidc_issuer=..."`, `-var="oidc_audience=..."`, `-var="tenant_claim=tenant_id"`, and `-var='initial_tenants=["acme","globex"]'`.
 
 ## 5. Seed the OKF v0.3 Starter Vault
 
-Upload the included clean-room starter vault (`examples/starter-vault/`) into the `default-tenant` isolated GCS Managed Folder:
+Upload the included clean-room starter vault (`examples/starter-vault/`) into your isolated GCS Managed Folder (`default-tenant` for `iam_single_tenant`, or `<domain-slug>` such as `example-com` for `google_oauth`):
 
 ```bash
 BUCKET="$(terraform output -raw vault_bucket_name)"
-gcloud storage cp -r ../../../examples/starter-vault/* "gs://${BUCKET}/tenants/default-tenant/"
+TENANT_SLUG="default-tenant"  # Use your verified domain slug (e.g. example-com) in google_oauth mode
+gcloud storage cp -r ../../../examples/starter-vault/* "gs://${BUCKET}/tenants/${TENANT_SLUG}/"
 ```
 
 ## 6. Verify Live MCP Calls
 
-Grab the deployed MCP URL and test `initialize`, `tools/list`, and a BM25 `kc_query_vault` call using your authenticated Cloud Run identity token:
+Grab the deployed MCP URL and test a BM25 `kc_query_vault` call using your Cloud Run identity token (`iam_single_tenant`) or OAuth 2.0 access token (`google_oauth`):
 
 ```bash
 MCP_URL="$(terraform output -raw mcp_endpoint_url)"
-ID_TOKEN="$(gcloud auth print-identity-token)"
+BEARER_TOKEN="$(gcloud auth print-identity-token)"  # Or: gcloud auth print-access-token (when testing google_oauth without oauth_client_ids pinning)
 
 curl -sS -X POST "${MCP_URL}" \
-  -H "Authorization: Bearer ${ID_TOKEN}" \
+  -H "Authorization: Bearer ${BEARER_TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kc_query_vault","arguments":{"query":"BigQuery partition pruning","limit":3}}}' \
   | python3 -m json.tool
