@@ -1,6 +1,6 @@
 # Knowledge Compiler — Turnkey Cloud Run MCP Server (Tenant-Isolated)
 
-Deploy a self-hosted, client-isolated **Model Context Protocol (`2025-06-18`)** server for Open Knowledge Format (`OKF v0.3`) vaults on **Google Cloud Run** and **versioned Cloud Storage (GCS) Managed Folders** — directly inside your own Google Cloud project.
+Deploy a self-hosted, client-isolated **Model Context Protocol (`2025-06-18`)** server — with built-in **Interactive MCP Apps (`text/html;profile=mcp-app`)** inline 2D/3D WebGL graph rendering — for Open Knowledge Format (`OKF v0.3`) vaults on **Google Cloud Run** and **versioned Cloud Storage (GCS) Managed Folders**, directly inside your own Google Cloud project.
 
 [![Open in Cloud Shell](https://gstatic.com/cloudssh/images/open-btn.svg)](https://console.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/GoogleCloudPlatform/knowledge-compiler&cloudshell_tutorial=deploy/cloudrun-mcp/tutorial.md)
 
@@ -65,11 +65,11 @@ MCP Client (Antigravity, Claude Desktop, Cursor, Custom ADK/MCP Agents)
 | `kc_get_graph_summary` | Yes | Computes tenant graph stats, epistemic edge counts, and top PageRank hubs (linked to `ui://knowledge-compiler/graph-explorer`). |
 | `kc_write_note` | No *(opt-in)* | Creates or updates a `wiki/*.md` note with OKF frontmatter validation and `expected_generation` optimistic concurrency (`KC_MCP_ALLOW_WRITES=true`). |
 
-### Resources & Endpoints
-- `okf://tenant/index.md` — Caller's progressive-disclosure root `index.md`.
-- `ui://knowledge-compiler/graph-explorer` — Zero-CDN interactive 2D/3D WebGL graph (`text/html;profile=mcp-app`, strict `connectDomains: []` CSP).
-- `GET /graph` — Authenticated standalone 2D/3D WebGL graph for browser viewing.
-- `GET /health` — Unauthenticated Cloud Run startup/liveness probe (emits zero tenant metadata; preferred over `/healthz` which Google Front End reserves on `*.run.app`).
+### Interactive MCP Apps, Resources & Endpoints
+- **`ui://knowledge-compiler/graph-explorer` (MCP App — `text/html;profile=mcp-app`)**: Bound via `_meta.ui.resourceUri` on `kc_get_graph_summary`, rendering the zero-CDN **60 FPS 2D/3D WebGL Knowledge Graph** inline directly inside MCP Apps-compatible chat hosts with strict `connectDomains: []` CSP, the verified tenant slug as graph title, and auto-collapsed sidebars on compact embedded viewports.
+- **`okf://tenant/index.md`**: Caller's progressive-disclosure root `index.md`.
+- **`GET /graph`**: Authenticated standalone 2D/3D WebGL graph for full-screen browser viewing.
+- **`GET /health`**: Unauthenticated Cloud Run startup/liveness probe (emits zero tenant metadata; preferred over `/healthz` which Google Front End reserves on `*.run.app`).
 
 ---
 
