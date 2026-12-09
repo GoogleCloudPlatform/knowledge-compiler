@@ -43,3 +43,10 @@ allow_writes           = false
 enable_shared_patterns = true
 min_instances          = 0
 max_instances          = 10
+
+# Optional headless async GCS compiler worker (requires allow_writes = true and a worker image
+# built via deploy/cloudrun-mcp/cloudbuild.worker.yaml):
+# enable_compiler_worker   = true
+# worker_container_image   = "northamerica-northeast1-docker.pkg.dev/your-gcp-project-id/knowledge-compiler-mcp/worker:latest"
+# compiler_model           = "gemini-3.8-flash"
+# compiler_vertex_location = "global"

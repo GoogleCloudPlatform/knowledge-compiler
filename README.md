@@ -11,7 +11,7 @@
 
 <p>
   <a href="https://googlecloudplatform.github.io/knowledge-compiler/"><strong>Live 3D Demo &#8599;</strong></a> &middot;
-  <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/releases"><strong>v1.4.1</strong></a> &middot;
+  <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/releases"><strong>v1.4.2</strong></a> &middot;
   <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/actions/workflows/ci.yml"><strong>CI</strong></a> &middot;
   <a href="https://github.com/open-knowledge-format/open-knowledge-format"><strong>OKF v0.3 Strict</strong></a> &middot;
   <a href="https://okf.md/tools/#knowledge-compiler"><strong>okf.md</strong></a> &middot;
@@ -201,7 +201,7 @@ When you want to expose vault tools to external MCP clients or host a shared, cl
 | **Opt-In Self-Hosted Cloud Run MCP** | Opt-in ([`mcp.remote.json`](deploy/cloudrun-mcp/mcp.remote.json)) | Cloud Run `streamable-http` (`POST /mcp`) + versioned GCS Managed Folders | Teams deploying a client-isolated, IAM / OIDC JWT / Google OAuth 2.0 / IAP authenticated MCP endpoint inside their own GCP project. |
 <!-- mdformat on -->
 
-Both MCP transports share the exact same 5 read-only tool names (`kc_list_notes`, `kc_query_vault`, `kc_read_note`, `kc_lint_vault`, `kc_get_graph_summary`), so bundled workflows stay compatible if you start locally and later move a team to Cloud Run. Cloud Run also supports **Interactive MCP Apps (`text/html;profile=mcp-app`)** — `kc_get_graph_summary` binds to `ui://knowledge-compiler/graph-explorer` to render the zero-CDN 60 FPS 2D/3D WebGL Knowledge Graph inline inside MCP Apps-compatible hosts (strict `connectDomains: []` CSP, compact-iframe layout) — plus opt-in `kc_write_note` (`KC_MCP_ALLOW_WRITES=true`) with GCS `if_generation_match` optimistic locking and zero prompt-injection tenant overrides.
+Both MCP transports share the exact same 5 read-only tool names (`kc_list_notes`, `kc_query_vault`, `kc_read_note`, `kc_lint_vault`, `kc_get_graph_summary`), so bundled workflows stay compatible if you start locally and later move a team to Cloud Run. Cloud Run also supports **two-way Interactive MCP Apps (`text/html;profile=mcp-app`)** — `kc_get_graph_summary` binds to `ui://knowledge-compiler/graph-explorer` with SEP-1865 `ui/initialize`, light/dark host theming, lazy `tools/call -> kc_read_note` inside `connectDomains: []` CSP, and `"Ask in Chat"` (`ui/message`) — plus opt-in `kc_write_note` (BM25 duplicate guard + deterministic `index.md`/`log.md` CAS bookkeeping), create-only `kc_capture_raw` for cross-connector capture, and an optional `purpose.md`-driven `google-genai` async compiler worker (`enable_compiler_worker = false` by default).
 
 [![Open in Cloud Shell](https://gstatic.com/cloudssh/images/open-btn.svg)](https://console.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/GoogleCloudPlatform/knowledge-compiler&cloudshell_tutorial=deploy/cloudrun-mcp/tutorial.md)
 
@@ -247,13 +247,18 @@ See [`deploy/cloudrun-mcp/README.md`](deploy/cloudrun-mcp/README.md) and [`deplo
 
 ## Release History
 
-### **v1.4.1** (`Latest`)
+### **v1.4.2** (`Latest`)
+- **Two-Way Interactive MCP Apps Bridge & Host Light/Dark Theming (`scripts/vault_graph.py`, `deploy/cloudrun-mcp/mcp_server.py`)**: Upgrades `ui://knowledge-compiler/graph-explorer` to a two-way SEP-1865 MCP App (`ui/initialize`, `ui/notifications/size-changed`, `ui/notifications/host-context-changed`, `ui/notifications/tool-result`) with adaptive light/dark theme tokens (`:root[data-theme="light"]`, theme-aware WebGL/Canvas2D clear colors and HUD pills, plus manual toggle), lazy on-demand note reading via host `tools/call -> kc_read_note` inside `connectDomains: []` CSP, domain-neutral `"Ask in Chat"` (`ui/message`), and complete MCP tool `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) with `_meta.ui.visibility = ["model", "app"]`.
+- **Hardened Write/Capture Workflow & Prompt-Injection Fencing (`deploy/cloudrun-mcp/storage_backend.py`, `deploy/cloudrun-mcp/mcp_server.py`)**: Wraps untrusted `raw/` excerpts and bodies returned by `kc_read_note` and `kc_query_vault` inside `<untrusted-source path="raw/...">` boundaries (`untrusted_source: true`); enhances opt-in `kc_write_note` with BM25 near-duplicate detection (`check_duplicates`, `force_create`), verified caller provenance, and deterministic CAS-protected `index.md` + `log.md` bookkeeping so every write stays `vault_lint` healthy; and adds create-only `kc_capture_raw` (`if_generation_match=0`, `https://`-validated `source_uri`, `source_system`, SHA-256) for cross-connector chat capture into `raw/`.
+- **Optional Headless Async GCS Compiler Worker (`deploy/cloudrun-mcp/compiler_worker.py`, `Dockerfile.worker`, `cloudbuild.worker.yaml`, Terraform `enable_compiler_worker`)**: Adds a strictly opt-in (`enable_compiler_worker = false` default) Cloud Run v2 Job powered by the Apache-2.0 `google-genai` SDK (`gemini-3.8-flash` on Vertex AI `location="global"`) steered by each tenant's Layer-0 `purpose.md`, with per-tenant GCS compile locks (`if_generation_match=0` + 15-minute stale-lease recovery), `.eml` + binary pre-extraction, `<untrusted-source>` prompt fencing, deterministic `vault_lint --fix --migrate-v03 --portable-links` + `--strict` gates, and tenant-isolated `kc_start_compile` / `kc_get_compile_status` MCP tools.
+
+<details>
+<summary><strong>Previous Releases (v1.4.1 &ndash; v1.0.0)</strong></summary>
+
+### **v1.4.1**
 - **Google OAuth 2.0 Access-Token Auth Mode & Cloud Run `invoker_iam_disabled` (`deploy/cloudrun-mcp/`)**: Adds fail-closed `google_oauth` authentication validating `Authorization: Bearer` tokens via `oauth2.googleapis.com/tokeninfo` (with SHA-256 TTL caching, verified email/domain tenant binding, and optional OAuth client ID allowlisting), switches Terraform to native Cloud Run v2 `invoker_iam_disabled` (eliminating `allUsers` IAM bindings under strict organization policies), uses GFE-safe `/health` probes, and closes HTTP/1.1 connections cleanly on pre-body `POST` rejections.
 - **Graph Topology Edge Counts, Compact MCP App Iframe Polish & MCP `405` Compliance (`deploy/cloudrun-mcp/mcp_server.py`, `scripts/mcp_stdio.py`, `scripts/vault_graph.py`)**: Fixes `kc_get_graph_summary` to read `edges` and `edge_type_counts` from `build_vault_graph()`, passes `shared/` positionally while isolating disabled shared planes from host directories, returns spec-compliant `405 Method Not Allowed` (`Allow: POST, OPTIONS`) on `GET /mcp`, displays the verified tenant slug as the graph title, and auto-collapses graph sidebars on compact embedded viewports.
 - **Day-0 Fresh-Project Deployment Polish (`deploy/cloudrun-mcp/tutorial.md`, `terraform/outputs.tf`, `README.md`)**: Bootstraps Artifact Registry via Terraform before regional `gcloud builds submit`, documents fresh-project Cloud Build SA IAM grants and `gcloud run services proxy` for zero-token-refresh local clients, and formats `mcp_client_config_snippet` cleanly without HTML-escaped angle brackets.
-
-<details>
-<summary><strong>Previous Releases (v1.4.0 &ndash; v1.0.0)</strong></summary>
 
 ### **v1.4.0**
 - **Opt-In Tenant-Isolated Cloud Run MCP Server & Terraform Deployment (`deploy/cloudrun-mcp/`)**: Adds a self-hosted **Model Context Protocol (`2025-06-18`)** Streamable HTTP server (`POST /mcp`, `GET /graph`, `GET /healthz`) backed by versioned Cloud Storage (GCS) Managed Folders (`tenants/<verified_tenant_id>/` + optional read-only `shared/`), fail-closed authentication (`iam_single_tenant`, `oauth_jwt` with asymmetric `RS*`/`ES*`/`EdDSA` verification, and `iap`), strict POSIX path containment, opt-in `kc_write_note` with `if_generation_match` optimistic locking, Terraform modules, `Dockerfile`, `cloudbuild.yaml`, and an interactive Cloud Shell [`tutorial.md`](deploy/cloudrun-mcp/tutorial.md).

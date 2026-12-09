@@ -115,7 +115,30 @@ Print the ready-to-paste client configuration:
 terraform output -raw mcp_client_config_snippet
 ```
 
-> **Interactive MCP Apps (`text/html;profile=mcp-app`):** In MCP Apps-compatible hosts, asking the assistant to summarize your knowledge graph invokes `kc_get_graph_summary` (bound to `ui://knowledge-compiler/graph-explorer`) and renders the interactive 60 FPS 2D/3D WebGL Knowledge Graph inline inside the chat response.
+> **Interactive MCP Apps (`text/html;profile=mcp-app`):** In MCP Apps-compatible hosts, asking the assistant to summarize your knowledge graph invokes `kc_get_graph_summary` (bound to `ui://knowledge-compiler/graph-explorer`) and renders the interactive 60 FPS 2D/3D WebGL Knowledge Graph inline with host light/dark theming, lazy `kc_read_note` node inspection, and **"Ask in Chat"** follow-ups.
+
+## 7. Optional: Enable Write, Capture & Headless Async Compiler Worker
+
+By default, the deployment is read-only (`allow_writes = false`, `enable_compiler_worker = false`) and keeps the server image slim with zero LLM SDKs. To opt in to `kc_write_note`, create-only `kc_capture_raw`, and the `purpose.md`-driven `google-genai` Cloud Run Job (`kc_start_compile` / `kc_get_compile_status`):
+
+```bash
+export WORKER_IMAGE_URI="${REGION}-docker.pkg.dev/${PROJECT_ID}/${SERVICE_NAME}/worker:latest"
+gcloud builds submit \
+  --region="${REGION}" \
+  --config deploy/cloudrun-mcp/cloudbuild.worker.yaml \
+  --substitutions="_IMAGE_URI=${WORKER_IMAGE_URI}" \
+  .
+
+cd deploy/cloudrun-mcp/terraform
+terraform apply \
+  -var="project_id=${PROJECT_ID}" \
+  -var="region=${REGION}" \
+  -var="service_name=${SERVICE_NAME}" \
+  -var="container_image=${IMAGE_URI}" \
+  -var="allow_writes=true" \
+  -var="enable_compiler_worker=true" \
+  -var="worker_container_image=${WORKER_IMAGE_URI}"
+```
 
 ## Done!
 

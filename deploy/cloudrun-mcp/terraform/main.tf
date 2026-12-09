@@ -14,14 +14,15 @@
 
 locals {
   resolved_bucket_name = var.bucket_name != "" ? var.bucket_name : "${var.project_id}-kc-mcp-vault"
-  required_apis = toset([
+  required_apis = toset(concat([
     "run.googleapis.com",
     "storage.googleapis.com",
     "artifactregistry.googleapis.com",
     "cloudbuild.googleapis.com",
     "iam.googleapis.com",
-  ])
-  storage_role = var.allow_writes ? "roles/storage.objectUser" : "roles/storage.objectViewer"
+  ], var.enable_compiler_worker ? ["aiplatform.googleapis.com"] : []))
+  storage_role      = var.allow_writes ? "roles/storage.objectUser" : "roles/storage.objectViewer"
+  compiler_job_name = "projects/${var.project_id}/locations/${var.region}/jobs/${var.service_name}-worker"
 }
 
 resource "google_project_service" "apis" {
@@ -187,6 +188,10 @@ resource "google_cloud_run_v2_service" "mcp" {
         name  = "KC_MCP_ENABLE_SHARED_PATTERNS"
         value = tostring(var.enable_shared_patterns)
       }
+      env {
+        name  = "KC_MCP_COMPILER_JOB_NAME"
+        value = var.enable_compiler_worker ? local.compiler_job_name : ""
+      }
 
       startup_probe {
         http_get {
@@ -212,4 +217,107 @@ resource "google_cloud_run_v2_service" "mcp" {
     google_project_service.apis,
     google_storage_bucket_iam_member.runtime_vault_access,
   ]
+}
+
+# -----------------------------------------------------------------------------
+# Optional Headless Async GCS Compiler Worker (enable_compiler_worker = true)
+# -----------------------------------------------------------------------------
+
+resource "google_service_account" "compiler_worker" {
+  count        = var.enable_compiler_worker ? 1 : 0
+  project      = var.project_id
+  account_id   = substr("${var.service_name}-wkr", 0, 30)
+  display_name = "Knowledge Compiler Async Worker SA"
+  description  = "Least-privilege runtime identity for the optional Knowledge Compiler Cloud Run Job."
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_storage_bucket_iam_member" "worker_vault_access" {
+  count  = var.enable_compiler_worker ? 1 : 0
+  bucket = google_storage_bucket.vault.name
+  role   = "roles/storage.objectUser"
+  member = "serviceAccount:${google_service_account.compiler_worker[0].email}"
+}
+
+resource "google_project_iam_member" "worker_vertex_ai" {
+  count   = var.enable_compiler_worker ? 1 : 0
+  project = var.project_id
+  role    = "roles/aiplatform.user"
+  member  = "serviceAccount:${google_service_account.compiler_worker[0].email}"
+}
+
+resource "google_project_iam_member" "worker_logging" {
+  count   = var.enable_compiler_worker ? 1 : 0
+  project = var.project_id
+  role    = "roles/logging.logWriter"
+  member  = "serviceAccount:${google_service_account.compiler_worker[0].email}"
+}
+
+resource "google_cloud_run_v2_job" "compiler_worker" {
+  count               = var.enable_compiler_worker ? 1 : 0
+  project             = var.project_id
+  name                = "${var.service_name}-worker"
+  location            = var.region
+  deletion_protection = false
+
+  lifecycle {
+    precondition {
+      condition     = trimspace(var.worker_container_image) != ""
+      error_message = "worker_container_image must be set when enable_compiler_worker = true."
+    }
+  }
+
+  template {
+    task_count = 1
+    template {
+      service_account = google_service_account.compiler_worker[0].email
+      max_retries     = 0
+      timeout         = "900s"
+
+      containers {
+        image = var.worker_container_image
+
+        resources {
+          limits = {
+            cpu    = "2"
+            memory = "1Gi"
+          }
+        }
+
+        env {
+          name  = "GOOGLE_CLOUD_PROJECT"
+          value = var.project_id
+        }
+        env {
+          name  = "KC_MCP_GCS_BUCKET"
+          value = google_storage_bucket.vault.name
+        }
+        env {
+          name  = "KC_COMPILER_MODEL"
+          value = var.compiler_model
+        }
+        env {
+          name  = "KC_COMPILER_VERTEX_LOCATION"
+          value = var.compiler_vertex_location
+        }
+      }
+    }
+  }
+
+  depends_on = [
+    google_project_service.apis,
+    google_storage_bucket_iam_member.worker_vault_access,
+    google_project_iam_member.worker_vertex_ai,
+    google_project_iam_member.worker_logging,
+  ]
+}
+
+resource "google_cloud_run_v2_job_iam_member" "mcp_trigger_worker" {
+  count    = var.enable_compiler_worker ? 1 : 0
+  project  = var.project_id
+  location = var.region
+  name     = google_cloud_run_v2_job.compiler_worker[0].name
+  role     = "roles/run.developer"
+  member   = "serviceAccount:${google_service_account.mcp_runtime.email}"
 }

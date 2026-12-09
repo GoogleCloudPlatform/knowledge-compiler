@@ -37,7 +37,8 @@ MCP Client (Antigravity, Claude Desktop, Cursor, Custom ADK/MCP Agents)
 - **Two-layer isolation:**
   - *Cross-organization:* Each organization deploys into its own GCP project, region, VPC, and optional Cloud KMS CMEK key.
   - *Within one deployment:* Multi-tenant `google_oauth` / `oauth_jwt` / `iap` mode scopes every read, search, lint, graph render, and write strictly to `tenants/<verified_tenant_id>/`.
-- **Read-only by default:** `kc_write_note` is disabled unless `KC_MCP_ALLOW_WRITES=true`. When enabled, writes are restricted strictly to `wiki/*.md`, require valid OKF frontmatter, enforce GCS `if_generation_match` optimistic concurrency, and never touch immutable `raw/` or read-only `shared/`.
+- **Read-only by default, hardened when writes are enabled:** Write, capture, and compile tools are disabled unless `KC_MCP_ALLOW_WRITES=true`. When enabled, `kc_write_note` restricts writes strictly to `wiki/*.md` with OKF frontmatter validation, BM25 near-duplicate warnings, verified caller provenance, and CAS-protected `index.md`/`log.md` bookkeeping; `kc_capture_raw` enforces strict create-only `if_generation_match=0` under `raw/` (never overwrites or deletes); and `kc_read_note` / `kc_query_vault` fence all `raw/` content inside `<untrusted-source path="raw/...">` boundaries (`untrusted_source: true`) to mitigate indirect prompt injection.
+- **Domain-agnostic `purpose.md`-driven async compilation (opt-in):** Setting `enable_compiler_worker = true` in Terraform provisions a dedicated, least-privilege Cloud Run v2 Job (`compiler_worker.py` using the Apache-2.0 `google-genai` SDK on Vertex AI `gemini-3.8-flash` @ `global`) with a per-tenant GCS compile lock (`if_generation_match=0` + 15-minute stale-lease recovery). Each tenant's `purpose.md` defines its own domain taxonomy and synthesis priorities with zero vertical hardcoding.
 
 ---
 
@@ -63,10 +64,14 @@ MCP Client (Antigravity, Claude Desktop, Cursor, Custom ADK/MCP Agents)
 | `kc_read_note` | Yes | Reads a note by vault-relative path, returning OKF frontmatter, trust tier, generation token, and body. |
 | `kc_lint_vault` | Yes | Runs OKF v0.3 conformance, link integrity, and orphan audits (`scripts/vault_lint.py`). |
 | `kc_get_graph_summary` | Yes | Computes tenant graph stats, epistemic edge counts, and top PageRank hubs (linked to `ui://knowledge-compiler/graph-explorer`). |
-| `kc_write_note` | No *(opt-in)* | Creates or updates a `wiki/*.md` note with OKF frontmatter validation and `expected_generation` optimistic concurrency (`KC_MCP_ALLOW_WRITES=true`). |
+| `kc_write_note` | No *(opt-in)* | Creates or updates a `wiki/*.md` note with OKF frontmatter validation, BM25 near-duplicate check, deterministic `index.md`/`log.md` CAS bookkeeping with caller provenance, and `expected_generation` optimistic concurrency (`KC_MCP_ALLOW_WRITES=true`). |
+| `kc_capture_raw` | No *(opt-in)* | Create-only (`if_generation_match=0`) drop into `raw/YYYY-MM-DD-<slug>.md` with SHA-256, verified `captured_by`, and optional `source_type` / `source_system` / `https://` `source_uri` provenance (`KC_MCP_ALLOW_WRITES=true`) — enables single-turn capture from sibling host connectors (e.g. email, Drive, SharePoint, Jira). |
+| `kc_start_compile` | No *(opt-in)* | Triggers a tenant-scoped Cloud Run Job (`compiler_worker.py`) to compile `raw/` drops into OKF v0.3 `wiki/` notes guided by `purpose.md` (`KC_MCP_ALLOW_WRITES=true` + `enable_compiler_worker=true`). |
+| `kc_get_compile_status` | Yes *(opt-in)* | Polls a compile `job_id` strictly owned by the authenticated tenant, returning `{ status, wiki_notes, is_healthy, strict_passed, uploaded_count, elapsed_sec }` and invalidating the read cache on completion. |
 
 ### Interactive MCP Apps, Resources & Endpoints
-- **`ui://knowledge-compiler/graph-explorer` (MCP App — `text/html;profile=mcp-app`)**: Bound via `_meta.ui.resourceUri` on `kc_get_graph_summary`, rendering the zero-CDN **60 FPS 2D/3D WebGL Knowledge Graph** inline directly inside MCP Apps-compatible chat hosts with strict `connectDomains: []` CSP, the verified tenant slug as graph title, and auto-collapsed sidebars on compact embedded viewports.
+- **`ui://knowledge-compiler/graph-explorer` (Two-Way MCP App — `text/html;profile=mcp-app`)**: Bound via `_meta.ui.resourceUri` on `kc_get_graph_summary`, rendering the zero-CDN **60 FPS 2D/3D WebGL Knowledge Graph** inline directly inside MCP Apps-compatible chat hosts with strict `connectDomains: []` CSP, SEP-1865 `ui/initialize` + `ui/notifications/size-changed`, host light/dark theme adaptation (`:root[data-theme="light"]` + toggle), lazy on-demand note loading via `tools/call -> kc_read_note`, and domain-neutral **"Ask in Chat"** (`ui/message`).
+- **Complete MCP Tool `annotations`**: Every exposed tool declares explicit `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` metadata so MCP hosts can apply appropriate confirmation prompts before mutating tools run.
 - **`okf://tenant/index.md`**: Caller's progressive-disclosure root `index.md`.
 - **`GET /graph`**: Authenticated standalone 2D/3D WebGL graph for full-screen browser viewing.
 - **`GET /health`**: Unauthenticated Cloud Run startup/liveness probe (emits zero tenant metadata; preferred over `/healthz` which Google Front End reserves on `*.run.app`).

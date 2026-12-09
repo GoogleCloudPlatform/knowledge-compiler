@@ -29,6 +29,71 @@
       --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
 
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg-canvas: #f8fafc;
+      --bg-panel: rgba(255, 255, 255, 0.96);
+      --bg-panel-solid: #ffffff;
+      --bg-elevated: #f1f5f9;
+      --bg-hover: #e2e8f0;
+      --text-main: #0f172a;
+      --text-muted: #475569;
+      --text-dim: #64748b;
+      --border-subtle: rgba(15, 23, 42, 0.12);
+      --border-focus: rgba(26, 115, 232, 0.65);
+      --shadow-lg: 0 8px 20px rgba(15, 23, 42, 0.12);
+    }
+
+    :root[data-theme="light"] .drawer-header {
+      background: rgba(248, 250, 252, 0.92);
+    }
+    :root[data-theme="light"] .icon-btn:hover {
+      border-color: rgba(15, 23, 42, 0.24);
+    }
+    :root[data-theme="light"] .icon-btn.active,
+    :root[data-theme="light"] .section-action {
+      color: #1a73e8;
+    }
+    :root[data-theme="light"] .cat-row {
+      background: rgba(15, 23, 42, 0.02);
+    }
+    :root[data-theme="light"] .tag-chip {
+      color: #1a73e8;
+      background: rgba(26, 115, 232, 0.1);
+      border-color: rgba(26, 115, 232, 0.28);
+    }
+    :root[data-theme="light"] .md-reader {
+      background: #f8fafc;
+      color: #1e293b;
+    }
+    :root[data-theme="light"] .md-reader h1,
+    :root[data-theme="light"] .md-reader h4 {
+      color: #0f172a;
+    }
+    :root[data-theme="light"] .md-reader h2 { color: #1d4ed8; }
+    :root[data-theme="light"] .md-reader h3 { color: #047857; }
+    :root[data-theme="light"] .md-reader code {
+      background: rgba(15, 23, 42, 0.07);
+      color: #9a3412;
+    }
+    :root[data-theme="light"] .md-reader pre {
+      background: #f1f5f9;
+    }
+    :root[data-theme="light"] .md-reader pre code {
+      color: #1e293b;
+    }
+    :root[data-theme="light"] .md-reader th {
+      background: rgba(15, 23, 42, 0.05);
+    }
+    :root[data-theme="light"] .md-callout-title { color: #1d4ed8; }
+    :root[data-theme="light"] .md-callout-body { color: #334155; }
+    :root[data-theme="light"] .md-callout-warning .md-callout-title { color: #b45309; }
+    :root[data-theme="light"] .md-callout-caution .md-callout-title { color: #b91c1c; }
+    :root[data-theme="light"] .md-callout-tip .md-callout-title { color: #047857; }
+    :root[data-theme="light"] .md-callout-important .md-callout-title { color: #7e22ce; }
+    :root[data-theme="light"] .md-wikilink { color: #1a73e8; }
+    :root[data-theme="light"] .md-mermaid-card { background: #ffffff; }
+
     * {
       box-sizing: border-box;
       margin: 0;
@@ -1502,6 +1567,7 @@
         </div>
 
         <button id="btn-reset-camera" class="icon-btn" title="Fit & Reset Camera">⌖ Fit</button>
+        <button id="btn-toggle-theme" class="icon-btn" title="Toggle Light / Dark Theme">☀ Light</button>
         <button id="btn-toggle-inspector" class="icon-btn active" title="Toggle Note Reader Drawer">📖 Reader</button>
       </div>
     </div>
@@ -1818,6 +1884,142 @@
     // =========================================================================
     const graphData = INITIAL_GRAPH_DATA;
     const hasRemoteTier = Boolean(graphData.hasRemoteTier);
+    const mcpAppMode = Boolean(graphData.mcpAppMode);
+    let mcpBridgeReady = false;
+    let mcpNextReqId = 1;
+    const mcpPendingReqs = new Map();
+    const mcpNotificationHandlers = Object.create(null);
+
+    const themeState = {
+      mode: "dark",
+      isLight: false,
+      bgCanvas: "#0b0f17",
+      clearRgb: [0.043, 0.059, 0.09],
+    };
+
+    function parseCssColorToRgb01(cssVal, fallback) {
+      const s = String(cssVal || "").trim();
+      const hexMatch = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s);
+      if (hexMatch) {
+        let h = hexMatch[1];
+        if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+        return [
+          parseInt(h.slice(0, 2), 16) / 255,
+          parseInt(h.slice(2, 4), 16) / 255,
+          parseInt(h.slice(4, 6), 16) / 255,
+        ];
+      }
+      const rgbMatch = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(s);
+      if (rgbMatch) {
+        return [
+          Math.min(255, parseInt(rgbMatch[1], 10)) / 255,
+          Math.min(255, parseInt(rgbMatch[2], 10)) / 255,
+          Math.min(255, parseInt(rgbMatch[3], 10)) / 255,
+        ];
+      }
+      return fallback;
+    }
+
+    function refreshThemeCache() {
+      const rawBg = getComputedStyle(document.documentElement)
+        .getPropertyValue("--bg-canvas")
+        .trim();
+      themeState.bgCanvas = rawBg || (themeState.isLight ? "#f8fafc" : "#0b0f17");
+      themeState.clearRgb = parseCssColorToRgb01(
+        themeState.bgCanvas,
+        themeState.isLight ? [0.973, 0.98, 0.988] : [0.043, 0.059, 0.09]
+      );
+    }
+
+    function applyGraphTheme(mode) {
+      const next = mode === "light" ? "light" : "dark";
+      themeState.mode = next;
+      themeState.isLight = next === "light";
+      document.documentElement.setAttribute("data-theme", next);
+      const btn = document.getElementById("btn-toggle-theme");
+      if (btn) {
+        btn.textContent = next === "light" ? "🌙 Dark" : "☀ Light";
+      }
+      refreshThemeCache();
+    }
+
+    function mcpSend(method, params) {
+      if (!window.parent || window.parent === window) {
+        return Promise.reject(new Error("No MCP App host parent window"));
+      }
+      const id = mcpNextReqId++;
+      window.parent.postMessage(
+        { jsonrpc: "2.0", id, method, params: params || {} },
+        "*"
+      );
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          if (!mcpPendingReqs.has(id)) return;
+          mcpPendingReqs.delete(id);
+          reject(new Error(`MCP host timeout on ${method}`));
+        }, 20000);
+        mcpPendingReqs.set(id, { resolve, reject, timer });
+      });
+    }
+
+    function mcpNotify(method, params) {
+      if (!window.parent || window.parent === window) return;
+      window.parent.postMessage(
+        { jsonrpc: "2.0", method, params: params || {} },
+        "*"
+      );
+    }
+
+    function reportMcpSize() {
+      if (!mcpBridgeReady) return;
+      const width = Math.max(640, document.documentElement.scrollWidth || 960);
+      const height = 640;
+      mcpNotify("ui/notifications/size-changed", { width, height });
+    }
+
+    function applyMcpHostContext(ctx) {
+      if (!ctx || typeof ctx !== "object") return;
+      if (ctx.theme === "light" || ctx.theme === "dark") {
+        applyGraphTheme(ctx.theme);
+      }
+      if (ctx.styles && ctx.styles.variables && typeof ctx.styles.variables === "object") {
+        const vars = ctx.styles.variables;
+        Object.keys(vars).forEach(k => {
+          if (typeof k === "string" && k.startsWith("--") && typeof vars[k] === "string" && vars[k].trim()) {
+            document.documentElement.style.setProperty(k, vars[k].trim());
+          }
+        });
+        if (typeof vars["--color-background-primary"] === "string" && vars["--color-background-primary"].trim()) {
+          document.documentElement.style.setProperty("--bg-canvas", vars["--color-background-primary"].trim());
+        }
+        if (typeof vars["--color-text-primary"] === "string" && vars["--color-text-primary"].trim()) {
+          document.documentElement.style.setProperty("--text-main", vars["--color-text-primary"].trim());
+        }
+        refreshThemeCache();
+      }
+    }
+
+    if (mcpAppMode && window.parent && window.parent !== window) {
+      window.addEventListener("message", event => {
+        if (event.source !== window.parent) return;
+        const msg = event.data;
+        if (!msg || msg.jsonrpc !== "2.0") return;
+        if (msg.id !== undefined && mcpPendingReqs.has(msg.id)) {
+          const pending = mcpPendingReqs.get(msg.id);
+          mcpPendingReqs.delete(msg.id);
+          clearTimeout(pending.timer);
+          if (msg.error) {
+            pending.reject(new Error(msg.error.message || "MCP App host error"));
+          } else {
+            pending.resolve(msg.result);
+          }
+          return;
+        }
+        if (msg.method && typeof mcpNotificationHandlers[msg.method] === "function") {
+          mcpNotificationHandlers[msg.method](msg.params);
+        }
+      });
+    }
     const allNodes = graphData.nodes || [];
     const allEdges = graphData.edges || [];
     const categories = graphData.categories || {};
@@ -2752,7 +2954,7 @@
 
       // 3. Execute WebGL or Batched Turbo Canvas2D Draw Calls
       if (gl) {
-        gl.clearColor(0.043, 0.059, 0.09, 1.0);
+        gl.clearColor(themeState.clearRgb[0], themeState.clearRgb[1], themeState.clearRgb[2], 1.0);
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -2803,12 +3005,14 @@
         // Batched Turbo 2D/3D Engine: 1 single stroke() call for all regular edges + 1 stroke() call for spotlight edges
         fallbackCtx.save();
         fallbackCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        fallbackCtx.fillStyle = "#0b0f17";
+        fallbackCtx.fillStyle = themeState.bgCanvas;
         fallbackCtx.fillRect(0, 0, viewWidth, viewHeight);
 
         const regAlpha = hasSpotlight ? 0.05 : baseEdgeAlpha;
         if (regularEdges.length > 0 && regAlpha > 0.01) {
-          fallbackCtx.strokeStyle = `rgba(148, 163, 184, ${regAlpha})`;
+          fallbackCtx.strokeStyle = themeState.isLight
+            ? `rgba(71, 85, 105, ${Math.min(0.45, regAlpha * 1.15)})`
+            : `rgba(148, 163, 184, ${regAlpha})`;
           fallbackCtx.lineWidth = 1.0;
           fallbackCtx.beginPath();
           for (let i = 0; i < regularEdges.length; i++) {
@@ -2860,7 +3064,7 @@
           fallbackCtx.fill();
 
           if (isFocus) {
-            fallbackCtx.strokeStyle = "#ffffff";
+            fallbackCtx.strokeStyle = themeState.isLight ? "#1a73e8" : "#ffffff";
             fallbackCtx.lineWidth = 2.0;
             fallbackCtx.stroke();
           }
@@ -2963,20 +3167,36 @@
         placedBoxes.push(box);
 
         // Pill background behind label for crisp readability
-        hudCtx.fillStyle = isFocus
-          ? "rgba(30, 58, 138, 0.92)"
-          : "rgba(11, 15, 23, 0.78)";
+        if (themeState.isLight) {
+          hudCtx.fillStyle = isFocus
+            ? "rgba(26, 115, 232, 0.94)"
+            : "rgba(255, 255, 255, 0.88)";
+        } else {
+          hudCtx.fillStyle = isFocus
+            ? "rgba(30, 58, 138, 0.92)"
+            : "rgba(11, 15, 23, 0.78)";
+        }
         hudCtx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
 
         if (isFocus) {
-          hudCtx.strokeStyle = "#60a5fa";
+          hudCtx.strokeStyle = themeState.isLight ? "#1d4ed8" : "#60a5fa";
           hudCtx.lineWidth = 1;
+          hudCtx.strokeRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+        } else if (themeState.isLight) {
+          hudCtx.strokeStyle = "rgba(15, 23, 42, 0.14)";
+          hudCtx.lineWidth = 0.75;
           hudCtx.strokeRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
         }
 
-        hudCtx.fillStyle = isFocus
-          ? "#ffffff"
-          : (hop === 1 ? "#f3f4f6" : "rgba(229, 231, 235, 0.88)");
+        if (themeState.isLight) {
+          hudCtx.fillStyle = isFocus
+            ? "#ffffff"
+            : (hop === 1 ? "#0f172a" : "#334155");
+        } else {
+          hudCtx.fillStyle = isFocus
+            ? "#ffffff"
+            : (hop === 1 ? "#f3f4f6" : "rgba(229, 231, 235, 0.88)");
+        }
         hudCtx.fillText(lbl, lx, ly + 1);
       }
 
@@ -4470,6 +4690,48 @@
       }
       if (node._markdownPromise) {
         return node._markdownPromise;
+      }
+      if (mcpBridgeReady) {
+        node._markdownPromise = mcpSend("tools/call", {
+          name: "kc_read_note",
+          arguments: { path: node.id, raw_markdown: true },
+        })
+          .then(res => {
+            let loaded = "";
+            const sc = res && res.structuredContent;
+            if (sc && typeof sc.content === "string") {
+              loaded = sc.content;
+            } else if (
+              res &&
+              Array.isArray(res.content) &&
+              res.content[0] &&
+              typeof res.content[0].text === "string"
+            ) {
+              try {
+                const parsed = JSON.parse(res.content[0].text);
+                loaded =
+                  parsed && typeof parsed.content === "string"
+                    ? parsed.content
+                    : res.content[0].text;
+              } catch (_e) {
+                loaded = res.content[0].text;
+              }
+            }
+            if (loaded) {
+              node.markdown = loaded;
+              node.lazyMarkdown = false;
+              node._hubIndexed = false;
+            }
+            return node.markdown || node.summary || "";
+          })
+          .catch(() => node.markdown || node.summary || "")
+          .finally(() => {
+            delete node._markdownPromise;
+          });
+        return node._markdownPromise;
+      }
+      if (mcpAppMode) {
+        return node.markdown || node.summary || "";
       }
       const includeAce = (!state.sampleMode && state.aceBrainEnabled) ? "1" : "0";
       const sourceParam = state.sampleMode ? "sample" : "vault";
@@ -6181,8 +6443,41 @@
       updateVisibilityAndSpotlight();
     });
 
-    // Antigravity Sidecar Integration ("Ask Agent")
+    // Light / Dark Theme Toggle
+    const btnToggleTheme = document.getElementById("btn-toggle-theme");
+    if (btnToggleTheme) {
+      btnToggleTheme.addEventListener("click", () => {
+        const nextMode = themeState.isLight ? "dark" : "light";
+        applyGraphTheme(nextMode);
+        if (mcpBridgeReady) {
+          mcpNotify("ui/notifications/theme-changed", { theme: nextMode });
+        }
+      });
+    }
+
+    // Antigravity Sidecar Integration ("Ask Agent") or MCP App Host ("Ask in Chat")
     const btnSendAgent = document.getElementById("btn-send-agent");
+    let mcpAskWired = false;
+    function enableMcpAskButton() {
+      if (!btnSendAgent || (window.sidecar && window.sidecar.agent)) return;
+      btnSendAgent.textContent = "💬 Ask in Chat";
+      btnSendAgent.style.display = "inline-block";
+      if (mcpAskWired) return;
+      mcpAskWired = true;
+      btnSendAgent.addEventListener("click", () => {
+        const n = state.selectedNode || state.inspectedNode;
+        if (!n) return;
+        const prompt = `Using the compiled OKF note "${n.label}" (${n.id}) from my Knowledge Compiler vault, summarize its key takeaways, connected notes, and any superseded or conflicting claims.`;
+        mcpSend("ui/message", {
+          role: "user",
+          content: [{ type: "text", text: prompt }],
+        }).catch(() => {
+          mcpNotify("ui/update-model-context", {
+            content: [{ type: "text", text: prompt }],
+          });
+        });
+      });
+    }
     if (window.sidecar && window.sidecar.agent) {
       btnSendAgent.style.display = "inline-block";
       btnSendAgent.addEventListener("click", async () => {
@@ -6417,6 +6712,60 @@
         if (rightDrawer) rightDrawer.classList.add("collapsed");
         if (btnToggleInspector) btnToggleInspector.classList.remove("active");
       }
+    }
+
+    // Two-way SEP-1865 MCP Apps Handshake (activated strictly when embedded as an MCP App)
+    if (mcpAppMode && window.parent && window.parent !== window) {
+      mcpNotificationHandlers["ui/notifications/host-context-changed"] = params => {
+        applyMcpHostContext(params);
+      };
+      mcpNotificationHandlers["ui/notifications/tool-result"] = params => {
+        const sc = params && params.structuredContent;
+        if (!sc || typeof sc !== "object") return;
+        const candidates = [];
+        if (Array.isArray(sc.results)) {
+          sc.results.forEach(item => {
+            if (item && (item.id || item.path || item.rel_path)) {
+              candidates.push(String(item.id || item.path || item.rel_path));
+            }
+          });
+        } else if (Array.isArray(sc.top_hubs)) {
+          sc.top_hubs.forEach(item => {
+            if (item && item.id) candidates.push(String(item.id));
+          });
+        }
+        const firstHit = candidates.map(id => nodeById.get(id)).find(Boolean);
+        if (firstHit) {
+          selectAndInspectNode(firstHit, true, true, false);
+        }
+      };
+      mcpSend("ui/initialize", {
+        protocolVersion: "2025-06-18",
+        clientInfo: { name: "knowledge-compiler-graph-explorer", version: "1.4.2" },
+        appCapabilities: { availableDisplayModes: ["inline", "pip", "fullscreen"] },
+      })
+        .then(result => {
+          mcpBridgeReady = true;
+          if (result && result.hostContext) {
+            applyMcpHostContext(result.hostContext);
+          }
+          mcpNotify("ui/notifications/initialized", {});
+          reportMcpSize();
+          enableMcpAskButton();
+          if (state.inspectedNode && state.inspectedNode.lazyMarkdown && !state.inspectedNode.markdown) {
+            const cur = state.inspectedNode;
+            ensureNodeMarkdown(cur).then(loadedMd => {
+              if (state.inspectedNode === cur && loadedMd) {
+                const mdEl = document.getElementById("inspector-markdown");
+                if (mdEl) {
+                  mdEl.innerHTML = renderMarkdownWithWikilinks(loadedMd);
+                  bindInspectorWikilinks(mdEl);
+                }
+              }
+            });
+          }
+        })
+        .catch(() => {});
     }
 
     // Main 60-120 FPS Animation Loop with FPS Counter
