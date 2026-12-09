@@ -133,9 +133,38 @@ variable "allow_unauthenticated_invoker" {
 }
 
 variable "allow_writes" {
-  description = "Enable kc_write_note (restricted strictly to wiki/ with GCS if_generation_match optimistic locking)."
+  description = "Enable write and raw-capture MCP tools (kc_write_note restricted to wiki/ with CAS + deterministic index/log bookkeeping, and create-only kc_capture_raw under raw/)."
   type        = bool
   default     = false
+}
+
+variable "enable_compiler_worker" {
+  description = "Provision an optional least-privilege Cloud Run v2 Job running compiler_worker.py (google-genai on Vertex AI) and expose kc_start_compile / kc_get_compile_status when allow_writes is also true."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.enable_compiler_worker || var.allow_writes
+    error_message = "enable_compiler_worker requires allow_writes = true."
+  }
+}
+
+variable "worker_container_image" {
+  description = "Container image URI built via deploy/cloudrun-mcp/cloudbuild.worker.yaml (required when enable_compiler_worker = true)."
+  type        = string
+  default     = ""
+}
+
+variable "compiler_model" {
+  description = "Vertex AI model used by the optional async compiler worker (default gemini-3.8-flash)."
+  type        = string
+  default     = "gemini-3.8-flash"
+}
+
+variable "compiler_vertex_location" {
+  description = "Vertex AI location for the optional async compiler worker (default global)."
+  type        = string
+  default     = "global"
 }
 
 variable "enable_shared_patterns" {

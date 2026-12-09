@@ -150,7 +150,7 @@ def check_upstream_okf_version(timeout: float = 5.0) -> dict[str, Any]:
     }
 
     headers = {
-        "User-Agent": "knowledge-compiler-okf-checker/1.4.1",
+        "User-Agent": "knowledge-compiler-okf-checker/1.4.2",
         "Accept": "application/vnd.github.v3+json",
     }
 

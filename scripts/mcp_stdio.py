@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
 SERVER_NAME = "knowledge-compiler"
-SERVER_VERSION = "1.4.1"
+SERVER_VERSION = "1.4.2"
 INDEX_RESOURCE_URI = "okf://vault/index.md"
 MAX_NOTE_BYTES = 1_048_576
 _ALLOWED_ROOT_FILES = frozenset({"index.md", "log.md", "purpose.md", "README.md"})
@@ -153,7 +153,12 @@ class LocalStdioMcpServer:
             {
                 "name": "kc_list_notes",
                 "description": "List Markdown notes in the local OKF knowledge vault.",
-                "annotations": {"readOnlyHint": True},
+                "annotations": {
+                    "readOnlyHint": True,
+                    "destructiveHint": False,
+                    "idempotentHint": True,
+                    "openWorldHint": False,
+                },
                 "inputSchema": {
                     "type": "object",
                     "additionalProperties": False,
@@ -169,7 +174,12 @@ class LocalStdioMcpServer:
             {
                 "name": "kc_query_vault",
                 "description": "Run multi-field Okapi BM25 search across the local OKF knowledge vault.",
-                "annotations": {"readOnlyHint": True},
+                "annotations": {
+                    "readOnlyHint": True,
+                    "destructiveHint": False,
+                    "idempotentHint": True,
+                    "openWorldHint": False,
+                },
                 "inputSchema": {
                     "type": "object",
                     "additionalProperties": False,
@@ -198,7 +208,12 @@ class LocalStdioMcpServer:
             {
                 "name": "kc_read_note",
                 "description": "Read a specific OKF Markdown note by vault-relative path.",
-                "annotations": {"readOnlyHint": True},
+                "annotations": {
+                    "readOnlyHint": True,
+                    "destructiveHint": False,
+                    "idempotentHint": True,
+                    "openWorldHint": False,
+                },
                 "inputSchema": {
                     "type": "object",
                     "additionalProperties": False,
@@ -215,7 +230,12 @@ class LocalStdioMcpServer:
             {
                 "name": "kc_lint_vault",
                 "description": "Run OKF v0.3 conformance, link integrity, and orphan audits on the local vault.",
-                "annotations": {"readOnlyHint": True},
+                "annotations": {
+                    "readOnlyHint": True,
+                    "destructiveHint": False,
+                    "idempotentHint": True,
+                    "openWorldHint": False,
+                },
                 "inputSchema": {
                     "type": "object",
                     "additionalProperties": False,
@@ -225,7 +245,12 @@ class LocalStdioMcpServer:
             {
                 "name": "kc_get_graph_summary",
                 "description": "Return node/edge topology, epistemic edge counts, and top PageRank hubs.",
-                "annotations": {"readOnlyHint": True},
+                "annotations": {
+                    "readOnlyHint": True,
+                    "destructiveHint": False,
+                    "idempotentHint": True,
+                    "openWorldHint": False,
+                },
                 "inputSchema": {
                     "type": "object",
                     "additionalProperties": False,

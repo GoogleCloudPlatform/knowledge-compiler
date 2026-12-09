@@ -22,20 +22,28 @@ optional read-only `shared/` plane, symlink/path-traversal guards, immutable
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import hashlib
+import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import tempfile
 import threading
 import time
-from typing import Protocol
+from typing import Any, Mapping, Protocol
 
 from tenant_auth import validate_tenant_id
 
 MAX_NOTE_BYTES = 1_048_576  # 1 MiB per Markdown note
 _ALLOWED_READ_ROOT_FILES = frozenset({"index.md", "log.md", "purpose.md", "README.md"})
+_ALLOWED_BOOKKEEPING_ROOT_FILES = frozenset({"index.md", "log.md"})
 _ALLOWED_READ_DIRS = frozenset({"wiki", "raw", "shared"})
+_SAFE_RAW_FILENAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}\.md$")
+_SAFE_INTERNAL_JSON_RE = re.compile(
+    r"^(?:\.kc_compile_lock\.json|\.kc_compile_jobs/[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}\.json)$"
+)
 
 
 class StorageError(Exception):
@@ -126,6 +134,55 @@ def validate_writable_rel_path(rel_path: str) -> str:
     return normalized
 
 
+def validate_raw_capture_path(filename: str) -> str:
+    """Validate and normalize a create-only capture target strictly under `raw/<name>.md`."""
+    raw = str(filename or "").strip()
+    if not raw or "\x00" in raw or any(ord(ch) < 32 for ch in raw):
+        raise PathSecurityError("Capture filename contains forbidden characters")
+    if "\\" in raw or raw.startswith("/"):
+        raise PathSecurityError("Capture filename must be relative POSIX")
+    posix = PurePosixPath(raw)
+    parts = posix.parts
+    if len(parts) == 2 and parts[0] == "raw":
+        leaf = parts[1]
+    elif len(parts) == 1:
+        leaf = parts[0]
+    else:
+        raise PathSecurityError("Raw capture path must be directly under raw/<filename>.md")
+    if leaf in ("", ".", "..") or leaf.startswith(".") or not _SAFE_RAW_FILENAME_RE.fullmatch(leaf):
+        raise PathSecurityError(f"Unsafe raw capture filename: {leaf!r}")
+    return f"raw/{leaf}"
+
+
+def build_raw_capture_path(title: str, *, date_str: str | None = None) -> str:
+    """Build a deterministic, collision-safe `raw/YYYY-MM-DD-<slug>.md` path from a title."""
+    day = (date_str or datetime.now(timezone.utc).strftime("%Y-%m-%d")).strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    slug = re.sub(r"[^a-z0-9]+", "-", str(title or "").lower()).strip("-")[:72]
+    if not slug:
+        slug = "capture"
+    return validate_raw_capture_path(f"raw/{day}-{slug}.md")
+
+
+def validate_root_bookkeeping_path(rel_path: str) -> str:
+    """Validate an internal server-side bookkeeping path (`index.md` or `log.md` only)."""
+    cleaned = str(rel_path or "").strip()
+    if cleaned not in _ALLOWED_BOOKKEEPING_ROOT_FILES:
+        raise PathSecurityError(
+            f"Root bookkeeping is strictly limited to index.md and log.md (got {cleaned!r})"
+        )
+    return cleaned
+
+
+def validate_internal_json_path(rel_path: str) -> str:
+    """Validate an internal tenant-scoped metadata JSON path (compile locks/jobs only)."""
+    cleaned = str(rel_path or "").strip()
+    if not _SAFE_INTERNAL_JSON_RE.fullmatch(cleaned):
+        raise PathSecurityError(f"Forbidden internal metadata path: {cleaned!r}")
+    return cleaned
+
+
 def _has_symlink_component(target: Path, stop_at: Path) -> bool:
     """Return True if target or any ancestor up to stop_at is a symlink."""
     cur = target
@@ -174,12 +231,45 @@ class TenantVaultStore(Protocol):
         expected_generation: str | None = None,
     ) -> NoteRecord: ...
 
+    def capture_raw_drop(
+        self,
+        tenant_id: str,
+        rel_path: str,
+        content: str,
+    ) -> NoteRecord: ...
+
+    def write_root_bookkeeping(
+        self,
+        tenant_id: str,
+        rel_path: str,
+        content: str,
+        *,
+        expected_generation: str | None = None,
+    ) -> NoteRecord: ...
+
+    def read_internal_json(
+        self,
+        tenant_id: str,
+        rel_path: str,
+    ) -> tuple[dict[str, Any], str] | None: ...
+
+    def write_internal_json(
+        self,
+        tenant_id: str,
+        rel_path: str,
+        data: Mapping[str, Any],
+        *,
+        expected_generation: str | None = None,
+    ) -> str: ...
+
     def materialize_tenant_dir(
         self,
         tenant_id: str,
         *,
         include_shared: bool = False,
     ) -> tuple[Path, Path | None]: ...
+
+    def invalidate_tenant_cache(self, tenant_id: str) -> None: ...
 
 
 class LocalTenantVaultStore:
@@ -294,15 +384,14 @@ class LocalTenantVaultStore:
             size_bytes=len(raw_bytes),
         )
 
-    def write_note(
+    def _write_validated_local_file(
         self,
         tenant_id: str,
-        rel_path: str,
+        inner_rel: str,
         content: str,
         *,
         expected_generation: str | None = None,
     ) -> NoteRecord:
-        inner_rel = validate_writable_rel_path(rel_path)
         payload = content.encode("utf-8")
         if len(payload) > MAX_NOTE_BYTES:
             raise StorageError("Note exceeds 1 MiB size limit")
@@ -340,6 +429,77 @@ class LocalTenantVaultStore:
                 size_bytes=len(payload),
             )
 
+    def write_note(
+        self,
+        tenant_id: str,
+        rel_path: str,
+        content: str,
+        *,
+        expected_generation: str | None = None,
+    ) -> NoteRecord:
+        inner_rel = validate_writable_rel_path(rel_path)
+        return self._write_validated_local_file(
+            tenant_id, inner_rel, content, expected_generation=expected_generation
+        )
+
+    def capture_raw_drop(
+        self,
+        tenant_id: str,
+        rel_path: str,
+        content: str,
+    ) -> NoteRecord:
+        inner_rel = validate_raw_capture_path(rel_path)
+        return self._write_validated_local_file(
+            tenant_id, inner_rel, content, expected_generation="0"
+        )
+
+    def write_root_bookkeeping(
+        self,
+        tenant_id: str,
+        rel_path: str,
+        content: str,
+        *,
+        expected_generation: str | None = None,
+    ) -> NoteRecord:
+        inner_rel = validate_root_bookkeeping_path(rel_path)
+        return self._write_validated_local_file(
+            tenant_id, inner_rel, content, expected_generation=expected_generation
+        )
+
+    def read_internal_json(
+        self,
+        tenant_id: str,
+        rel_path: str,
+    ) -> tuple[dict[str, Any], str] | None:
+        inner_rel = validate_internal_json_path(rel_path)
+        with self._lock:
+            t_root = self._tenant_root(tenant_id)
+            if not t_root.is_dir():
+                return None
+            fpath = self._resolve_safe_file(t_root, inner_rel)
+            if not fpath.is_file():
+                return None
+            raw_bytes = fpath.read_bytes()
+            data = json.loads(raw_bytes.decode("utf-8"))
+            if not isinstance(data, dict):
+                return None
+            return data, _sha256_generation(raw_bytes)
+
+    def write_internal_json(
+        self,
+        tenant_id: str,
+        rel_path: str,
+        data: Mapping[str, Any],
+        *,
+        expected_generation: str | None = None,
+    ) -> str:
+        inner_rel = validate_internal_json_path(rel_path)
+        text = json.dumps(dict(data), indent=2, ensure_ascii=False) + "\n"
+        rec = self._write_validated_local_file(
+            tenant_id, inner_rel, text, expected_generation=expected_generation
+        )
+        return rec.generation
+
     def materialize_tenant_dir(
         self,
         tenant_id: str,
@@ -353,6 +513,9 @@ class LocalTenantVaultStore:
             else None
         )
         return t_root, shared_dir
+
+    def invalidate_tenant_cache(self, tenant_id: str) -> None:
+        validate_tenant_id(tenant_id)
 
 
 class GcsTenantVaultStore:
@@ -476,22 +639,23 @@ class GcsTenantVaultStore:
             size_bytes=len(raw_bytes),
         )
 
-    def write_note(
+    def _upload_validated_gcs_blob(
         self,
         tenant_id: str,
-        rel_path: str,
+        inner_rel: str,
         content: str,
         *,
         expected_generation: str | None = None,
+        content_type: str = "text/markdown; charset=utf-8",
+        invalidate_cache: bool = True,
     ) -> NoteRecord:
-        inner_rel = validate_writable_rel_path(rel_path)
         payload = content.encode("utf-8")
         if len(payload) > MAX_NOTE_BYTES:
             raise StorageError("Note exceeds 1 MiB size limit")
 
         bucket = self._get_bucket()
         blob = bucket.blob(self._object_name(tenant_id, "tenant", inner_rel))
-        kwargs: dict[str, object] = {"content_type": "text/markdown; charset=utf-8"}
+        kwargs: dict[str, object] = {"content_type": content_type}
         if expected_generation is not None:
             try:
                 kwargs["if_generation_match"] = int(str(expected_generation).strip())
@@ -509,7 +673,8 @@ class GcsTenantVaultStore:
                 ) from exc
             raise
 
-        self._invalidate_cache(f"tenant:{validate_tenant_id(tenant_id)}")
+        if invalidate_cache:
+            self._invalidate_cache(f"tenant:{validate_tenant_id(tenant_id)}")
         return NoteRecord(
             rel_path=inner_rel,
             plane="tenant",
@@ -517,6 +682,82 @@ class GcsTenantVaultStore:
             generation=str(blob.generation or "0"),
             size_bytes=len(payload),
         )
+
+    def write_note(
+        self,
+        tenant_id: str,
+        rel_path: str,
+        content: str,
+        *,
+        expected_generation: str | None = None,
+    ) -> NoteRecord:
+        inner_rel = validate_writable_rel_path(rel_path)
+        return self._upload_validated_gcs_blob(
+            tenant_id, inner_rel, content, expected_generation=expected_generation
+        )
+
+    def capture_raw_drop(
+        self,
+        tenant_id: str,
+        rel_path: str,
+        content: str,
+    ) -> NoteRecord:
+        inner_rel = validate_raw_capture_path(rel_path)
+        return self._upload_validated_gcs_blob(
+            tenant_id, inner_rel, content, expected_generation="0"
+        )
+
+    def write_root_bookkeeping(
+        self,
+        tenant_id: str,
+        rel_path: str,
+        content: str,
+        *,
+        expected_generation: str | None = None,
+    ) -> NoteRecord:
+        inner_rel = validate_root_bookkeeping_path(rel_path)
+        return self._upload_validated_gcs_blob(
+            tenant_id, inner_rel, content, expected_generation=expected_generation
+        )
+
+    def read_internal_json(
+        self,
+        tenant_id: str,
+        rel_path: str,
+    ) -> tuple[dict[str, Any], str] | None:
+        inner_rel = validate_internal_json_path(rel_path)
+        bucket = self._get_bucket()
+        blob = bucket.blob(self._object_name(tenant_id, "tenant", inner_rel))
+        if not blob.exists():
+            return None
+        blob.reload()
+        raw_bytes = blob.download_as_bytes()
+        if len(raw_bytes) > MAX_NOTE_BYTES:
+            raise StorageError("Metadata JSON exceeds 1 MiB size limit")
+        data = json.loads(raw_bytes.decode("utf-8"))
+        if not isinstance(data, dict):
+            return None
+        return data, str(blob.generation or "0")
+
+    def write_internal_json(
+        self,
+        tenant_id: str,
+        rel_path: str,
+        data: Mapping[str, Any],
+        *,
+        expected_generation: str | None = None,
+    ) -> str:
+        inner_rel = validate_internal_json_path(rel_path)
+        text = json.dumps(dict(data), indent=2, ensure_ascii=False) + "\n"
+        rec = self._upload_validated_gcs_blob(
+            tenant_id,
+            inner_rel,
+            text,
+            expected_generation=expected_generation,
+            content_type="application/json; charset=utf-8",
+            invalidate_cache=False,
+        )
+        return rec.generation
 
     def _sync_prefix_to_cache(self, cache_key: str, prefix: str, target_dir: Path) -> Path:
         now = time.monotonic()
@@ -577,3 +818,6 @@ class GcsTenantVaultStore:
             if any(s_target.rglob("*.md")):
                 s_dir = s_target
         return t_dir, s_dir
+
+    def invalidate_tenant_cache(self, tenant_id: str) -> None:
+        self._invalidate_cache(f"tenant:{validate_tenant_id(tenant_id)}")

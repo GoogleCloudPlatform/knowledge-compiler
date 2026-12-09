@@ -37,6 +37,11 @@ output "runtime_service_account" {
   value       = google_service_account.mcp_runtime.email
 }
 
+output "compiler_worker_job_name" {
+  description = "Full Cloud Run v2 Job resource name when enable_compiler_worker = true, else empty."
+  value       = var.enable_compiler_worker ? google_cloud_run_v2_job.compiler_worker[0].id : ""
+}
+
 output "mcp_client_config_snippet" {
   description = "Ready-to-paste Agent Plugins 1.0.0 mcp.json configuration for Streamable HTTP MCP clients."
   value       = <<-EOT

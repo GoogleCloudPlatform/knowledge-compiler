@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "knowledge-compiler"
-version = "1.4.1"
+version = "1.4.2"
 description = "Give AI coding agents persistent, local memory across sessions: compile decks, PDFs, docs, and chats into an OKF v0.3 Markdown wiki and 3D WebGL graph."
 readme = "README.md"
 license = {text = "Apache-2.0"}
