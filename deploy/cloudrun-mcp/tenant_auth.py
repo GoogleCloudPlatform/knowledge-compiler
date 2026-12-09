@@ -23,11 +23,14 @@ from user-supplied tool arguments or untrusted HTTP headers.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import json
 import logging
 import os
 import re
+import time
 from typing import Any, Callable, Mapping
+import urllib.error
 import urllib.request
 
 logger = logging.getLogger(__name__)
@@ -47,7 +50,11 @@ ALLOWED_JWT_ALGS: tuple[str, ...] = (
 )
 IAP_JWKS_URL = "https://www.gstatic.com/iap/verify/public_key-jwk"
 IAP_ISSUER = "https://cloud.google.com/iap"
-VALID_AUTH_MODES = frozenset({"oauth_jwt", "iap", "iam_single_tenant", "local_demo"})
+GOOGLE_TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo"
+VALID_AUTH_MODES = frozenset(
+    {"oauth_jwt", "google_oauth", "iap", "iam_single_tenant", "local_demo"}
+)
+_MAX_OAUTH_CACHE_ENTRIES = 1024
 
 
 class AuthError(Exception):
@@ -80,6 +87,7 @@ class AuthConfig:
     iap_audience: str = ""
     single_tenant_id: str = ""
     allowed_tenants: frozenset[str] = frozenset()
+    oauth_client_ids: frozenset[str] = frozenset()
     subject_tenant_map: Mapping[str, str] = None  # type: ignore[assignment]
     allow_unauthenticated_demo: bool = False
     demo_tenant_id: str = "starter-demo"
@@ -98,6 +106,10 @@ class AuthConfig:
         allowed = frozenset(
             t.strip().lower() for t in allowed_raw.split(",") if t.strip()
         )
+        client_ids_raw = src.get("KC_MCP_OAUTH_CLIENT_IDS") or ""
+        oauth_client_ids = frozenset(
+            c.strip() for c in client_ids_raw.split(",") if c.strip()
+        )
         raw_map = (src.get("KC_MCP_SUBJECT_TENANT_MAP") or "").strip()
         subject_map: dict[str, str] = {}
         if raw_map:
@@ -113,16 +125,19 @@ class AuthConfig:
         allow_demo = (
             src.get("KC_MCP_ALLOW_UNAUTHENTICATED_DEMO") or ""
         ).strip().lower() in ("1", "true", "yes")
+        default_claim = "hd" if mode == "google_oauth" else "tenant_id"
+        tenant_claim = (src.get("KC_MCP_TENANT_CLAIM") or default_claim).strip() or default_claim
 
         return cls(
             auth_mode=mode,
             oidc_issuer=(src.get("KC_MCP_OIDC_ISSUER") or "").strip(),
             oidc_audience=(src.get("KC_MCP_OIDC_AUDIENCE") or "").strip(),
             jwks_url=(src.get("KC_MCP_JWKS_URL") or "").strip(),
-            tenant_claim=(src.get("KC_MCP_TENANT_CLAIM") or "tenant_id").strip(),
+            tenant_claim=tenant_claim,
             iap_audience=(src.get("KC_MCP_IAP_AUDIENCE") or "").strip(),
             single_tenant_id=(src.get("KC_MCP_SINGLE_TENANT_ID") or "").strip(),
             allowed_tenants=allowed,
+            oauth_client_ids=oauth_client_ids,
             subject_tenant_map=subject_map,
             allow_unauthenticated_demo=allow_demo,
             demo_tenant_id=(src.get("KC_MCP_DEMO_TENANT_ID") or "starter-demo").strip(),
@@ -206,12 +221,15 @@ class TenantAuthenticator:
         config: AuthConfig,
         *,
         key_resolver: Callable[[str], Any] | None = None,
+        tokeninfo_resolver: Callable[[str], Mapping[str, Any]] | None = None,
         is_cloud_run: bool | None = None,
     ) -> None:
         self.config = config
         self._key_resolver = key_resolver
+        self._tokeninfo_resolver = tokeninfo_resolver
         self._jwk_client: Any = None
         self._resolved_jwks_url: str = config.jwks_url
+        self._oauth_token_cache: dict[str, tuple[float, AuthContext]] = {}
         self._is_cloud_run = (
             bool(os.environ.get("K_SERVICE")) if is_cloud_run is None else is_cloud_run
         )
@@ -243,6 +261,16 @@ class TenantAuthenticator:
             if not self.config.oidc_issuer or not self.config.oidc_audience:
                 raise ValueError(
                     "KC_MCP_AUTH_MODE=oauth_jwt requires KC_MCP_OIDC_ISSUER and KC_MCP_OIDC_AUDIENCE"
+                )
+        elif mode == "google_oauth":
+            if not (
+                self.config.allowed_tenants
+                or self.config.subject_tenant_map
+                or self.config.oauth_client_ids
+            ):
+                raise ValueError(
+                    "KC_MCP_AUTH_MODE=google_oauth requires at least one of "
+                    "KC_MCP_ALLOWED_TENANTS, KC_MCP_SUBJECT_TENANT_MAP, or KC_MCP_OAUTH_CLIENT_IDS"
                 )
         elif mode == "iap":
             if not self.config.iap_audience:
@@ -396,6 +424,9 @@ class TenantAuthenticator:
                 email=email,
             )
 
+        if mode == "google_oauth":
+            return self._authenticate_google_oauth(headers)
+
         # Default: oauth_jwt
         auth_hdr = _header_get(headers, "Authorization").strip()
         if not auth_hdr.lower().startswith("bearer "):
@@ -417,3 +448,92 @@ class TenantAuthenticator:
             auth_mode=mode,
             email=email,
         )
+
+    def _fetch_google_tokeninfo(self, access_token: str) -> Mapping[str, Any]:
+        if self._tokeninfo_resolver is not None:
+            return self._tokeninfo_resolver(access_token)
+        req = urllib.request.Request(
+            GOOGLE_TOKENINFO_URL,
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Accept": "application/json",
+                "User-Agent": "knowledge-compiler-mcp/1.4.1",
+            },
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=8.0) as resp:
+                if resp.status != 200:
+                    raise AuthError("OAuth tokeninfo rejected token", status_code=401)
+                data = json.loads(resp.read().decode("utf-8"))
+        except AuthError:
+            raise
+        except urllib.error.HTTPError as exc:
+            raise AuthError(
+                f"OAuth token validation failed (HTTP {exc.code})", status_code=401
+            ) from exc
+        except Exception as exc:
+            logger.warning("Google OAuth tokeninfo lookup failed: %s", type(exc).__name__)
+            raise AuthError("OAuth token validation unavailable", status_code=401) from exc
+        if not isinstance(data, Mapping):
+            raise AuthError("Invalid OAuth tokeninfo payload", status_code=401)
+        return data
+
+    def _authenticate_google_oauth(self, headers: Mapping[str, str]) -> AuthContext:
+        auth_hdr = _header_get(headers, "Authorization").strip()
+        if not auth_hdr.lower().startswith("bearer "):
+            raise AuthError("Missing Bearer OAuth 2.0 access token", status_code=401)
+        token = auth_hdr.split(" ", 1)[1].strip()
+        if not token or any(ord(ch) < 33 or ord(ch) > 126 for ch in token):
+            raise AuthError("Invalid Bearer OAuth 2.0 access token", status_code=401)
+
+        cache_key = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        now = time.monotonic()
+        cached = self._oauth_token_cache.get(cache_key)
+        if cached is not None and cached[0] > now:
+            return cached[1]
+
+        info = self._fetch_google_tokeninfo(token)
+        email = str(info.get("email") or "").strip().lower()
+        verified_raw = info.get("email_verified")
+        is_verified = (
+            verified_raw is True
+            or (isinstance(verified_raw, str) and verified_raw.strip().lower() == "true")
+        )
+        if not email or "@" not in email or not is_verified:
+            raise AuthError("OAuth token missing verified email claim", status_code=401)
+
+        try:
+            expires_in = int(str(info.get("expires_in", "0")).strip())
+        except ValueError:
+            expires_in = 0
+        if expires_in <= 0:
+            raise AuthError("OAuth access token is expired", status_code=401)
+
+        if self.config.oauth_client_ids:
+            aud = str(info.get("aud") or "").strip()
+            azp = str(info.get("azp") or "").strip()
+            if aud not in self.config.oauth_client_ids and azp not in self.config.oauth_client_ids:
+                raise AuthError("OAuth client is not authorized on this endpoint", status_code=403)
+
+        domain = email.split("@", 1)[1]
+        subject = str(info.get("sub") or info.get("user_id") or email).strip()
+        claims = {
+            "sub": subject,
+            "email": email,
+            "email_verified": True,
+            "hd": domain,
+            "domain": domain,
+        }
+        tenant_id, resolved_sub, resolved_email = self._resolve_tenant_from_claims(claims)
+        ctx = AuthContext(
+            tenant_id=tenant_id,
+            subject=resolved_sub,
+            auth_mode="google_oauth",
+            email=resolved_email,
+        )
+        ttl = min(300.0, max(15.0, float(expires_in) - 30.0))
+        if len(self._oauth_token_cache) >= _MAX_OAUTH_CACHE_ENTRIES:
+            self._oauth_token_cache.clear()
+        self._oauth_token_cache[cache_key] = (now + ttl, ctx)
+        return ctx

@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
 SERVER_NAME = "knowledge-compiler"
-SERVER_VERSION = "1.4.0"
+SERVER_VERSION = "1.4.1"
 INDEX_RESOURCE_URI = "okf://vault/index.md"
 MAX_NOTE_BYTES = 1_048_576
 _ALLOWED_ROOT_FILES = frozenset({"index.md", "log.md", "purpose.md", "README.md"})
@@ -366,12 +366,13 @@ class LocalStdioMcpServer:
                 return _tool_result({"node_count": 0, "edge_count": 0, "top_hubs": []})
             with contextlib.redirect_stdout(io.StringIO()):
                 graph_data = build_vault_graph(
-                    vault_root=self.vault_root,
-                    patterns_root=None,
+                    self.vault_root,
+                    self.vault_root / ".kc_no_shared_plane",
                     include_ace_brain=False,
                 )
             nodes = graph_data.get("nodes", [])
-            edges = graph_data.get("links", [])
+            edges = graph_data.get("edges") or graph_data.get("links") or []
+            stats = graph_data.get("stats", {})
             ranked = sorted(
                 nodes,
                 key=lambda n: (float(n.get("pagerank", 0.0)), int(n.get("val", 0))),
@@ -390,7 +391,8 @@ class LocalStdioMcpServer:
                 {
                     "node_count": len(nodes),
                     "edge_count": len(edges),
-                    "stats": graph_data.get("stats", {}),
+                    "edge_type_counts": stats.get("edgeTypeCounts", {}),
+                    "stats": stats,
                     "top_hubs": hubs,
                 }
             )

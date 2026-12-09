@@ -69,7 +69,7 @@ logger = logging.getLogger(__name__)
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
 SERVER_NAME = "knowledge-compiler-mcp"
-SERVER_VERSION = "1.4.0"
+SERVER_VERSION = "1.4.1"
 MAX_REQUEST_BYTES = 1_048_576  # 1 MiB JSON-RPC body cap
 GRAPH_RESOURCE_URI = "ui://knowledge-compiler/graph-explorer"
 INDEX_RESOURCE_URI = "okf://tenant/index.md"
@@ -356,16 +356,30 @@ class KnowledgeCompilerMcpApp:
             },
         ]
 
-    def render_tenant_graph_html(self, auth: AuthContext) -> str:
-        """Build standalone 2D/3D WebGL graph HTML strictly for `auth.tenant_id`."""
+    def _build_tenant_graph(self, auth: AuthContext) -> dict[str, Any]:
+        """Build the tenant-isolated graph without auto-loading host pattern directories."""
         tenant_dir, shared_dir = self.store.materialize_tenant_dir(
             auth.tenant_id, include_shared=self.enable_shared_patterns
         )
+        if not tenant_dir.is_dir():
+            return {"nodes": [], "edges": [], "stats": {}}
+        effective_shared = (
+            shared_dir
+            if (shared_dir is not None and shared_dir.is_dir())
+            else (tenant_dir / ".kc_no_shared_plane")
+        )
         graph_data = build_vault_graph(
-            vault_root=tenant_dir,
-            patterns_root=shared_dir,
+            tenant_dir,
+            effective_shared,
             include_ace_brain=False,
         )
+        graph_data["vaultName"] = auth.tenant_id
+        graph_data["hasRemoteTier"] = False
+        return graph_data
+
+    def render_tenant_graph_html(self, auth: AuthContext) -> str:
+        """Build standalone 2D/3D WebGL graph HTML strictly for `auth.tenant_id`."""
+        graph_data = self._build_tenant_graph(auth)
         return render_graph_html(graph_data)
 
     def _reject_tenant_override_args(self, args: Mapping[str, Any]) -> None:
@@ -492,25 +506,10 @@ class KnowledgeCompilerMcpApp:
 
         if name == "kc_get_graph_summary":
             top_k = max(1, min(25, int(args.get("top_k", 10))))
-            tenant_dir, shared_dir = self.store.materialize_tenant_dir(
-                auth.tenant_id, include_shared=self.enable_shared_patterns
-            )
-            if not tenant_dir.is_dir():
-                return _tool_text_result(
-                    {
-                        "tenant_id": auth.tenant_id,
-                        "node_count": 0,
-                        "edge_count": 0,
-                        "top_hubs": [],
-                    }
-                )
-            graph_data = build_vault_graph(
-                vault_root=tenant_dir,
-                patterns_root=shared_dir,
-                include_ace_brain=False,
-            )
+            graph_data = self._build_tenant_graph(auth)
             nodes = graph_data.get("nodes", [])
-            edges = graph_data.get("links", [])
+            edges = graph_data.get("edges") or graph_data.get("links") or []
+            stats = graph_data.get("stats", {})
             ranked = sorted(
                 nodes,
                 key=lambda n: (float(n.get("pagerank", 0.0)), int(n.get("val", 0))),
@@ -530,7 +529,8 @@ class KnowledgeCompilerMcpApp:
                     "tenant_id": auth.tenant_id,
                     "node_count": len(nodes),
                     "edge_count": len(edges),
-                    "stats": graph_data.get("stats", {}),
+                    "edge_type_counts": stats.get("edgeTypeCounts", {}),
+                    "stats": stats,
                     "top_hubs": hubs,
                 }
             )
@@ -706,12 +706,17 @@ def create_http_handler(app: KnowledgeCompilerMcpApp) -> type[BaseHTTPRequestHan
             body: dict[str, Any],
             *,
             extra_headers: Mapping[str, str] | None = None,
+            close_connection: bool = False,
         ) -> None:
             raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            if close_connection:
+                self.close_connection = True
             self.send_response(status)
             self._write_security_headers()
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
+            if close_connection:
+                self.send_header("Connection", "close")
             if extra_headers:
                 for k, v in extra_headers.items():
                     self.send_header(k, v)
@@ -731,7 +736,7 @@ def create_http_handler(app: KnowledgeCompilerMcpApp) -> type[BaseHTTPRequestHan
             self.end_headers()
             self.wfile.write(raw)
 
-        def _authenticate(self) -> AuthContext | None:
+        def _authenticate(self, *, close_on_error: bool = False) -> AuthContext | None:
             try:
                 return app.authenticator.authenticate(dict(self.headers.items()))
             except AuthError as exc:
@@ -744,6 +749,7 @@ def create_http_handler(app: KnowledgeCompilerMcpApp) -> type[BaseHTTPRequestHan
                     exc.status_code,
                     {"error": "unauthorized" if exc.status_code == 401 else "forbidden", "detail": str(exc)},
                     extra_headers=extra,
+                    close_connection=close_on_error,
                 )
                 return None
 
@@ -786,26 +792,42 @@ def create_http_handler(app: KnowledgeCompilerMcpApp) -> type[BaseHTTPRequestHan
                     self._send_json(500, {"error": "graph_render_failed", "detail": type(exc).__name__})
                 return
 
+            if path == "/mcp":
+                self._send_json(
+                    405,
+                    {"error": "method_not_allowed", "detail": "Use POST /mcp for Streamable HTTP JSON-RPC."},
+                    extra_headers={"Allow": "POST, OPTIONS"},
+                )
+                return
+
             self._send_json(404, {"error": "not_found"})
 
         def do_POST(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
             if path != "/mcp":
-                self._send_json(404, {"error": "not_found"})
+                self._send_json(404, {"error": "not_found"}, close_connection=True)
                 return
 
-            auth = self._authenticate()
+            auth = self._authenticate(close_on_error=True)
             if auth is None:
                 return
 
             try:
                 content_length = int(self.headers.get("Content-Length") or "0")
             except ValueError:
-                self._send_json(400, _jsonrpc_err(None, -32700, "Invalid Content-Length"))
+                self._send_json(
+                    400,
+                    _jsonrpc_err(None, -32700, "Invalid Content-Length"),
+                    close_connection=True,
+                )
                 return
 
             if content_length <= 0 or content_length > MAX_REQUEST_BYTES:
-                self._send_json(413, _jsonrpc_err(None, -32600, "Request body size out of bounds"))
+                self._send_json(
+                    413,
+                    _jsonrpc_err(None, -32600, "Request body size out of bounds"),
+                    close_connection=True,
+                )
                 return
 
             raw = self.rfile.read(content_length)

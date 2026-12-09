@@ -11,7 +11,7 @@
 
 <p>
   <a href="https://googlecloudplatform.github.io/knowledge-compiler/"><strong>Live 3D Demo &#8599;</strong></a> &middot;
-  <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/releases"><strong>v1.4.0</strong></a> &middot;
+  <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/releases"><strong>v1.4.1</strong></a> &middot;
   <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/actions/workflows/ci.yml"><strong>CI</strong></a> &middot;
   <a href="https://github.com/open-knowledge-format/open-knowledge-format"><strong>OKF v0.3 Strict</strong></a> &middot;
   <a href="https://okf.md/tools/#knowledge-compiler"><strong>okf.md</strong></a> &middot;
@@ -198,7 +198,7 @@ When you want to expose vault tools to external MCP clients or host a shared, cl
 | :--- | :---: | :--- | :--- |
 | **Standalone Plugin & CLI** | **Yes (Default)** | Local `SKILL.md` + `vault-*` CLI + loopback WebGL side pane | Individual engineers wanting zero background MCP processes and 100% offline local Markdown vaults. |
 | **Opt-In Local `stdio` MCP** | Opt-in ([`mcp.local.json`](deploy/cloudrun-mcp/mcp.local.json)) | Local `stdio` (`scripts/mcp_stdio.py`, zero external dependencies) | Connecting MCP-native desktop clients locally over stdin/stdout with zero network calls. |
-| **Opt-In Self-Hosted Cloud Run MCP** | Opt-in ([`mcp.remote.json`](deploy/cloudrun-mcp/mcp.remote.json)) | Cloud Run `streamable-http` (`POST /mcp`) + versioned GCS Managed Folders | Teams deploying a client-isolated, IAM / OIDC JWT / IAP authenticated MCP endpoint inside their own GCP project. |
+| **Opt-In Self-Hosted Cloud Run MCP** | Opt-in ([`mcp.remote.json`](deploy/cloudrun-mcp/mcp.remote.json)) | Cloud Run `streamable-http` (`POST /mcp`) + versioned GCS Managed Folders | Teams deploying a client-isolated, IAM / OIDC JWT / Google OAuth 2.0 / IAP authenticated MCP endpoint inside their own GCP project. |
 <!-- mdformat on -->
 
 Both MCP transports share the exact same 5 read-only tool names (`kc_list_notes`, `kc_query_vault`, `kc_read_note`, `kc_lint_vault`, `kc_get_graph_summary`), so bundled workflows stay compatible if you start locally and later move a team to Cloud Run. Cloud Run also supports opt-in `kc_write_note` (`KC_MCP_ALLOW_WRITES=true`) with GCS `if_generation_match` optimistic locking and zero prompt-injection tenant overrides.
@@ -247,13 +247,18 @@ See [`deploy/cloudrun-mcp/README.md`](deploy/cloudrun-mcp/README.md) and [`deplo
 
 ## Release History
 
-### **v1.4.0** (`Latest`)
+### **v1.4.1** (`Latest`)
+- **Google OAuth 2.0 Access-Token Auth Mode & Cloud Run `invoker_iam_disabled` (`deploy/cloudrun-mcp/`)**: Adds fail-closed `google_oauth` authentication validating `Authorization: Bearer` tokens via `oauth2.googleapis.com/tokeninfo` (with SHA-256 TTL caching, verified email/domain tenant binding, and optional OAuth client ID allowlisting), switches Terraform to native Cloud Run v2 `invoker_iam_disabled` (eliminating `allUsers` IAM bindings under strict organization policies), uses GFE-safe `/health` probes, and closes HTTP/1.1 connections cleanly on pre-body `POST` rejections.
+- **Graph Topology Edge Counts, Compact MCP App Iframe Polish & MCP `405` Compliance (`deploy/cloudrun-mcp/mcp_server.py`, `scripts/mcp_stdio.py`, `scripts/vault_graph.py`)**: Fixes `kc_get_graph_summary` to read `edges` and `edge_type_counts` from `build_vault_graph()`, passes `shared/` positionally while isolating disabled shared planes from host directories, returns spec-compliant `405 Method Not Allowed` (`Allow: POST, OPTIONS`) on `GET /mcp`, displays the verified tenant slug as the graph title, and auto-collapses graph sidebars on compact embedded viewports.
+- **Day-0 Fresh-Project Deployment Polish (`deploy/cloudrun-mcp/tutorial.md`, `terraform/outputs.tf`, `README.md`)**: Bootstraps Artifact Registry via Terraform before regional `gcloud builds submit`, documents fresh-project Cloud Build SA IAM grants and `gcloud run services proxy` for zero-token-refresh local clients, and formats `mcp_client_config_snippet` cleanly without HTML-escaped angle brackets.
+
+<details>
+<summary><strong>Previous Releases (v1.4.0 &ndash; v1.0.0)</strong></summary>
+
+### **v1.4.0**
 - **Opt-In Tenant-Isolated Cloud Run MCP Server & Terraform Deployment (`deploy/cloudrun-mcp/`)**: Adds a self-hosted **Model Context Protocol (`2025-06-18`)** Streamable HTTP server (`POST /mcp`, `GET /graph`, `GET /healthz`) backed by versioned Cloud Storage (GCS) Managed Folders (`tenants/<verified_tenant_id>/` + optional read-only `shared/`), fail-closed authentication (`iam_single_tenant`, `oauth_jwt` with asymmetric `RS*`/`ES*`/`EdDSA` verification, and `iap`), strict POSIX path containment, opt-in `kc_write_note` with `if_generation_match` optimistic locking, Terraform modules, `Dockerfile`, `cloudbuild.yaml`, and an interactive Cloud Shell [`tutorial.md`](deploy/cloudrun-mcp/tutorial.md).
 - **Zero-Dependency Local `stdio` MCP Server & Opt-In Agent Plugins 1.0.0 Templates (`scripts/mcp_stdio.py`, `deploy/cloudrun-mcp/mcp.local.json`, `deploy/cloudrun-mcp/mcp.remote.json`)**: Ships matching **Agent Plugins 1.0.0 (`mcp.schema.json`)** templates sharing the exact same 5 read-only tool names (`kc_list_notes`, `kc_query_vault`, `kc_read_note`, `kc_lint_vault`, `kc_get_graph_summary`) across local `stdio` and hosted Cloud Run `streamable-http`.
 - **Zero-Auto-Spawn Default Guarantee (`tests/test_cloudrun_mcp.py`)**: Installing the base plugin registers **zero** MCP servers automatically so all 10 skills, CLI tools, and the 3D WebGL Graph side pane stay 100% standalone and offline unless you explicitly opt in.
-
-<details>
-<summary><strong>Previous Releases (v1.3.2 &ndash; v1.0.0)</strong></summary>
 
 ### **v1.3.2**
 - **WebGL Graph UI Polish & Direct SVG DOM Cloning (`vault-graph`, `docs/demo.html`)**: Adds clean H1/directory titles for frontmatter-free sub-indexes, styled GitHub callout badges (`[!NOTE]`/`[!WARNING]`/`[!TIP]`), 2-hop visible reach stats, wider 3D orbit spacing, and direct SVG DOM cloning (`cloneNode`) in the Mermaid diagram lightbox.

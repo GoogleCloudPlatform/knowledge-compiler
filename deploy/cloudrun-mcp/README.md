@@ -45,14 +45,15 @@ MCP Client (Antigravity, Claude Desktop, Cursor, Custom ADK/MCP Agents)
 
 | Mode (`KC_MCP_AUTH_MODE`) | Best For | How Tenant Scope Is Derived | Cloud Run Invoker IAM |
 | :--- | :--- | :--- | :--- |
-| **`iam_single_tenant`** *(Terraform default)* | Dedicated single-org deployment | Fixed `KC_MCP_SINGLE_TENANT_ID` behind Cloud Run IAM (`roles/run.invoker`) | Private (`allow_unauthenticated_invoker = false`) |
-| **`oauth_jwt`** *(Container default)* | Multi-tenant OIDC (Google Workspace, Microsoft Entra ID, Okta, Auth0) | Cryptographically verified JWT claim (`KC_MCP_TENANT_CLAIM`, e.g., `tenant_id`, `tid`, `hd`) or `KC_MCP_SUBJECT_TENANT_MAP` | `allow_unauthenticated_invoker = true` (Cloud Run delegates auth to in-app JWT verification) |
+| **`iam_single_tenant`** *(Terraform default)* | Dedicated single-org deployment | Fixed `KC_MCP_SINGLE_TENANT_ID` behind Cloud Run IAM (`roles/run.invoker`) | Private (`invoker_iam_disabled = false`) |
+| **`google_oauth`** | OAuth 2.0 MCP platforms sending Google Workspace Bearer access tokens (`ya29...`) | Verified `oauth2.googleapis.com/tokeninfo` email domain (`hd` -> `example-com`) or `KC_MCP_SUBJECT_TENANT_MAP`, restricted by `KC_MCP_ALLOWED_TENANTS` / `KC_MCP_OAUTH_CLIENT_IDS` | `invoker_iam_disabled = true` (no `allUsers` IAM binding needed; delegates auth to in-app OAuth validation) |
+| **`oauth_jwt`** *(Container default)* | Multi-tenant OIDC (Google Workspace, Microsoft Entra ID, Okta, Auth0) | Cryptographically verified JWT claim (`KC_MCP_TENANT_CLAIM`, e.g., `tenant_id`, `tid`, `hd`) or `KC_MCP_SUBJECT_TENANT_MAP` | `invoker_iam_disabled = true` (delegates auth to in-app asymmetric JWT verification) |
 | **`iap`** | Browser + MCP behind Google Cloud Identity-Aware Proxy | Verified `X-Goog-IAP-JWT-Assertion` (`ES256`) claim / subject map | Private behind IAP |
 | **`local_demo`** | Local laptop testing only | Requires both `KC_MCP_AUTH_MODE=local_demo` and `KC_MCP_ALLOW_UNAUTHENTICATED_DEMO=true`; hard-blocked on Cloud Run (`K_SERVICE`) | Localhost only |
 
 ---
 
-## Exposed MCP Surface (`POST /mcp`, `GET /graph`, `GET /healthz`)
+## Exposed MCP Surface (`POST /mcp`, `GET /graph`, `GET /health`)
 
 ### Tools
 | Tool | Read-Only | Description |
@@ -68,7 +69,7 @@ MCP Client (Antigravity, Claude Desktop, Cursor, Custom ADK/MCP Agents)
 - `okf://tenant/index.md` — Caller's progressive-disclosure root `index.md`.
 - `ui://knowledge-compiler/graph-explorer` — Zero-CDN interactive 2D/3D WebGL graph (`text/html;profile=mcp-app`, strict `connectDomains: []` CSP).
 - `GET /graph` — Authenticated standalone 2D/3D WebGL graph for browser viewing.
-- `GET /healthz` — Unauthenticated Cloud Run startup/liveness probe (emits zero tenant metadata).
+- `GET /health` — Unauthenticated Cloud Run startup/liveness probe (emits zero tenant metadata; preferred over `/healthz` which Google Front End reserves on `*.run.app`).
 
 ---
 
@@ -120,3 +121,9 @@ When you want to expose vault tools over MCP, choose one of the two **Agent Plug
   }
 }
 ```
+
+> **Zero-Token-Refresh Local Access (`iam_single_tenant`):** For local MCP clients and direct browser viewing of `/graph` against a private Cloud Run IAM service without refreshing 60-minute identity tokens, run:
+> ```bash
+> gcloud run services proxy knowledge-compiler-mcp --region=northamerica-northeast1 --port=8080
+> ```
+> Then point your MCP client at `http://127.0.0.1:8080/mcp` or open `http://127.0.0.1:8080/graph` in your browser.

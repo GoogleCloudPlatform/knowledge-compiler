@@ -101,11 +101,12 @@ resource "google_project_iam_member" "runtime_logging" {
 }
 
 resource "google_cloud_run_v2_service" "mcp" {
-  project             = var.project_id
-  name                = var.service_name
-  location            = var.region
-  ingress             = var.ingress
-  deletion_protection = false
+  project              = var.project_id
+  name                 = var.service_name
+  location             = var.region
+  ingress              = var.ingress
+  deletion_protection  = false
+  invoker_iam_disabled = var.allow_unauthenticated_invoker && contains(["oauth_jwt", "google_oauth"], var.auth_mode)
 
   template {
     service_account = google_service_account.mcp_runtime.email
@@ -160,7 +161,7 @@ resource "google_cloud_run_v2_service" "mcp" {
       }
       env {
         name  = "KC_MCP_TENANT_CLAIM"
-        value = var.tenant_claim
+        value = var.auth_mode == "google_oauth" && var.tenant_claim == "tenant_id" ? "hd" : var.tenant_claim
       }
       env {
         name  = "KC_MCP_IAP_AUDIENCE"
@@ -169,6 +170,14 @@ resource "google_cloud_run_v2_service" "mcp" {
       env {
         name  = "KC_MCP_ALLOWED_TENANTS"
         value = join(",", var.allowed_tenants)
+      }
+      env {
+        name  = "KC_MCP_OAUTH_CLIENT_IDS"
+        value = join(",", var.oauth_client_ids)
+      }
+      env {
+        name  = "KC_MCP_SUBJECT_TENANT_MAP"
+        value = length(var.subject_tenant_map) > 0 ? jsonencode(var.subject_tenant_map) : ""
       }
       env {
         name  = "KC_MCP_ALLOW_WRITES"
@@ -181,7 +190,7 @@ resource "google_cloud_run_v2_service" "mcp" {
 
       startup_probe {
         http_get {
-          path = "/healthz"
+          path = "/health"
           port = 8080
         }
         initial_delay_seconds = 2
@@ -191,7 +200,7 @@ resource "google_cloud_run_v2_service" "mcp" {
 
       liveness_probe {
         http_get {
-          path = "/healthz"
+          path = "/health"
           port = 8080
         }
         period_seconds = 30
@@ -203,14 +212,4 @@ resource "google_cloud_run_v2_service" "mcp" {
     google_project_service.apis,
     google_storage_bucket_iam_member.runtime_vault_access,
   ]
-}
-
-# Only permit public Cloud Run invocation when in-app OIDC JWT verification is active.
-resource "google_cloud_run_v2_service_iam_member" "oauth_invoker" {
-  count    = var.allow_unauthenticated_invoker && var.auth_mode == "oauth_jwt" ? 1 : 0
-  project  = var.project_id
-  location = var.region
-  name     = google_cloud_run_v2_service.mcp.name
-  role     = "roles/run.invoker"
-  member   = "allUsers"
 }

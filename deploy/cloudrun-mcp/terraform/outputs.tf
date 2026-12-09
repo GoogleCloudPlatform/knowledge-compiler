@@ -39,16 +39,18 @@ output "runtime_service_account" {
 
 output "mcp_client_config_snippet" {
   description = "Ready-to-paste Agent Plugins 1.0.0 mcp.json configuration for Streamable HTTP MCP clients."
-  value = jsonencode({
-    "$schema" = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
-    mcpServers = {
-      knowledge-compiler = {
-        type = "streamable-http"
-        url  = "${google_cloud_run_v2_service.mcp.uri}/mcp"
-        headers = {
-          Authorization = "Bearer <YOUR_OIDC_OR_IDENTITY_TOKEN>"
-        }
+  value       = <<-EOT
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "knowledge-compiler": {
+      "type": "streamable-http",
+      "url": "${google_cloud_run_v2_service.mcp.uri}/mcp",
+      "headers": {
+        "Authorization": "Bearer <YOUR_OIDC_OR_OAUTH_TOKEN>"
       }
     }
-  })
+  }
+}
+EOT
 }

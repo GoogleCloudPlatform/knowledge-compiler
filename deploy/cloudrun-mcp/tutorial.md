@@ -20,9 +20,9 @@ export IMAGE_URI="${REGION}-docker.pkg.dev/${PROJECT_ID}/${SERVICE_NAME}/server:
 gcloud config set project "${PROJECT_ID}"
 ```
 
-## 2. Enable Required APIs & Create Artifact Registry
+## 2. Enable APIs & Bootstrap Artifact Registry (Terraform)
 
-Enable Cloud Run, Cloud Storage, Artifact Registry, Cloud Build, and IAM APIs, then create the Docker repository for your image:
+Enable required APIs, grant minimal Cloud Build roles on fresh projects where `iam.automaticIamGrantsForDefaultServiceAccounts` is enforced, and let Terraform create the Artifact Registry repository before the first container build (preventing `409 Already Exists` collisions):
 
 ```bash
 gcloud services enable \
@@ -32,18 +32,34 @@ gcloud services enable \
   cloudbuild.googleapis.com \
   iam.googleapis.com
 
-gcloud artifacts repositories create "${SERVICE_NAME}" \
-  --repository-format=docker \
-  --location="${REGION}" \
-  --description="Knowledge Compiler MCP Server images" || true
+PROJECT_NUM="$(gcloud projects describe "${PROJECT_ID}" --format='value(projectNumber)')"
+COMPUTE_SA="${PROJECT_NUM}-compute@developer.gserviceaccount.com"
+for ROLE in roles/cloudbuild.builds.builder roles/storage.objectViewer roles/artifactregistry.writer roles/logging.logWriter; do
+  gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
+    --member="serviceAccount:${COMPUTE_SA}" \
+    --role="${ROLE}" \
+    --condition=None \
+    --quiet > /dev/null
+done
+
+cd deploy/cloudrun-mcp/terraform
+terraform init
+terraform apply -auto-approve \
+  -target=google_artifact_registry_repository.mcp_images \
+  -var="project_id=${PROJECT_ID}" \
+  -var="region=${REGION}" \
+  -var="service_name=${SERVICE_NAME}" \
+  -var="container_image=${IMAGE_URI}"
+cd ../../..
 ```
 
 ## 3. Build the Container Image
 
-Build the container image from the repository root using Cloud Build:
+Build and push the container image from the repository root in your chosen region using Cloud Build:
 
 ```bash
 gcloud builds submit \
+  --region="${REGION}" \
   --config deploy/cloudrun-mcp/cloudbuild.yaml \
   --substitutions="_IMAGE_URI=${IMAGE_URI}" \
   .
@@ -51,11 +67,10 @@ gcloud builds submit \
 
 ## 4. Deploy With Terraform
 
-Initialize and apply the Terraform module. By default this deploys in **`iam_single_tenant`** mode (Cloud Run IAM enforced, public access blocked, GCS Object Versioning + Uniform Bucket-Level Access enabled):
+Apply the full Terraform module. By default this deploys in **`iam_single_tenant`** mode (Cloud Run IAM enforced, public access blocked, GCS Object Versioning + Uniform Bucket-Level Access enabled):
 
 ```bash
 cd deploy/cloudrun-mcp/terraform
-terraform init
 terraform apply \
   -var="project_id=${PROJECT_ID}" \
   -var="region=${REGION}" \
@@ -65,7 +80,9 @@ terraform apply \
   -var="single_tenant_id=default-tenant"
 ```
 
-> **Multi-tenant OIDC JWT mode:** To serve multiple isolated clients from one Cloud Run endpoint using Google Workspace, Microsoft Entra ID, or Okta JWTs, pass `-var="auth_mode=oauth_jwt"`, `-var="oidc_issuer=..."`, `-var="oidc_audience=..."`, `-var="tenant_claim=tenant_id"`, and `-var='initial_tenants=["acme","globex"]'`.
+> **Multi-tenant OIDC JWT or Google OAuth 2.0 mode:**
+> - For **Google OAuth 2.0** access-token clients (validating `Authorization: Bearer ya29...` via `oauth2.googleapis.com/tokeninfo` and scoping each verified email domain to `tenants/<domain-slug>/`): pass `-var="auth_mode=google_oauth"`, `-var="allow_unauthenticated_invoker=true"` (sets Cloud Run `invoker_iam_disabled = true`, no `allUsers` IAM binding needed), `-var='allowed_tenants=["example-com"]'`, and `-var='initial_tenants=["example-com"]'`.
+> - For **OIDC JWT** providers (Microsoft Entra ID, Okta, Auth0, Google OIDC): pass `-var="auth_mode=oauth_jwt"`, `-var="allow_unauthenticated_invoker=true"`, `-var="oidc_issuer=..."`, `-var="oidc_audience=..."`, `-var="tenant_claim=tenant_id"`, and `-var='initial_tenants=["acme","globex"]'`.
 
 ## 5. Seed the OKF v0.3 Starter Vault
 

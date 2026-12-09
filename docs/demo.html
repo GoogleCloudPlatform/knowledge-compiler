@@ -6396,13 +6396,22 @@
     // Sync sample-vault switcher & first-run onboarding card visibility
     updateSampleAndOnboardingUI();
 
+    // Compact embedded viewport (e.g. MCP App iframe or narrow side pane):
+    // collapse sidebars initially so the 3D constellation opens unobstructed.
+    const isCompactViewport = window.innerWidth < 960 || window.innerHeight < 520;
+    if (isCompactViewport) {
+      if (leftDock) leftDock.classList.add("collapsed");
+      if (btnToggleFilters) btnToggleFilters.classList.remove("active");
+    }
+
     // Default initial inspection on Knowledge Compiler without dimming the full constellation
     const defaultNode =
       nodeById.get("wiki/entities/Knowledge Compiler.md") ||
       nodeById.get("index.md") ||
       visibleNodes[0];
     if (defaultNode) {
-      const openInitialDrawer = !(graphData.isStarterVault && !state.sampleMode);
+      const openInitialDrawer =
+        !isCompactViewport && !(graphData.isStarterVault && !state.sampleMode);
       selectAndInspectNode(defaultNode, false, false, openInitialDrawer);
       if (!openInitialDrawer) {
         if (rightDrawer) rightDrawer.classList.add("collapsed");
