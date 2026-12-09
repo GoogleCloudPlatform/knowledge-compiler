@@ -703,12 +703,17 @@ def create_http_handler(app: KnowledgeCompilerMcpApp) -> type[BaseHTTPRequestHan
             body: dict[str, Any],
             *,
             extra_headers: Mapping[str, str] | None = None,
+            close_connection: bool = False,
         ) -> None:
             raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            if close_connection:
+                self.close_connection = True
             self.send_response(status)
             self._write_security_headers()
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
+            if close_connection:
+                self.send_header("Connection", "close")
             if extra_headers:
                 for k, v in extra_headers.items():
                     self.send_header(k, v)
@@ -728,7 +733,7 @@ def create_http_handler(app: KnowledgeCompilerMcpApp) -> type[BaseHTTPRequestHan
             self.end_headers()
             self.wfile.write(raw)
 
-        def _authenticate(self) -> AuthContext | None:
+        def _authenticate(self, *, close_on_error: bool = False) -> AuthContext | None:
             try:
                 return app.authenticator.authenticate(dict(self.headers.items()))
             except AuthError as exc:
@@ -741,6 +746,7 @@ def create_http_handler(app: KnowledgeCompilerMcpApp) -> type[BaseHTTPRequestHan
                     exc.status_code,
                     {"error": "unauthorized" if exc.status_code == 401 else "forbidden", "detail": str(exc)},
                     extra_headers=extra,
+                    close_connection=close_on_error,
                 )
                 return None
 
@@ -796,21 +802,29 @@ def create_http_handler(app: KnowledgeCompilerMcpApp) -> type[BaseHTTPRequestHan
         def do_POST(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
             if path != "/mcp":
-                self._send_json(404, {"error": "not_found"})
+                self._send_json(404, {"error": "not_found"}, close_connection=True)
                 return
 
-            auth = self._authenticate()
+            auth = self._authenticate(close_on_error=True)
             if auth is None:
                 return
 
             try:
                 content_length = int(self.headers.get("Content-Length") or "0")
             except ValueError:
-                self._send_json(400, _jsonrpc_err(None, -32700, "Invalid Content-Length"))
+                self._send_json(
+                    400,
+                    _jsonrpc_err(None, -32700, "Invalid Content-Length"),
+                    close_connection=True,
+                )
                 return
 
             if content_length <= 0 or content_length > MAX_REQUEST_BYTES:
-                self._send_json(413, _jsonrpc_err(None, -32600, "Request body size out of bounds"))
+                self._send_json(
+                    413,
+                    _jsonrpc_err(None, -32600, "Request body size out of bounds"),
+                    close_connection=True,
+                )
                 return
 
             raw = self.rfile.read(content_length)

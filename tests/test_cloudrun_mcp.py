@@ -729,6 +729,49 @@ class TestMultiTenantMcpHttpIsolation(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(json.loads(raw)["result"]["isError"])
 
+    def test_http11_keepalive_prebody_rejection_closes_cleanly(self) -> None:
+        """Rejected POST requests before body read must close HTTP/1.1 keep-alive cleanly."""
+        import http.client
+        import logging
+
+        class _LogCapture(logging.Handler):
+            def __init__(self) -> None:
+                super().__init__()
+                self.messages: list[str] = []
+
+            def emit(self, record: logging.LogRecord) -> None:
+                self.messages.append(record.getMessage())
+
+        mcp_logger = logging.getLogger("mcp_server")
+        capture = _LogCapture()
+        mcp_logger.addHandler(capture)
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", self._port, timeout=5)
+            body = json.dumps({"jsonrpc": "2.0", "id": 99, "method": "tools/list", "params": {}})
+            conn.request(
+                "POST",
+                "/mcp",
+                body=body,
+                headers={"Content-Type": "application/json", "Connection": "keep-alive"},
+            )
+            resp = conn.getresponse()
+            _ = resp.read()
+            self.assertEqual(resp.status, 401)
+            self.assertEqual((resp.getheader("Connection") or "").lower(), "close")
+            self.assertTrue(resp.will_close)
+            conn.close()
+        finally:
+            mcp_logger.removeHandler(capture)
+
+        self.assertTrue(
+            any('"POST /mcp HTTP/1.1" 401' in msg for msg in capture.messages),
+            f"Expected 401 access log entry, got: {capture.messages}",
+        )
+        self.assertFalse(
+            any("Bad request syntax" in msg or " 400 " in msg for msg in capture.messages),
+            f"Unexpected HTTP/1.1 desync log after pre-body rejection: {capture.messages}",
+        )
+
 
 class TestAgentPluginsMcpPackagingAndStdio(unittest.TestCase):
     """Verify opt-in Agent Plugins 1.0.0 MCP templates, stdio server, and Cloud Run tool parity."""
