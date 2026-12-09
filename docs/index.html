@@ -837,8 +837,13 @@ vault-lint ~/KnowledgeVault --fix --migrate-v03 --portable-links</code></pre>
 KC_VAULT_PATH=./examples/starter-vault python3 scripts/mcp_stdio.py
 
 # Option B: Deploy the tenant-isolated Cloud Run + GCS Managed Folders MCP server
-# Guided walkthrough: deploy/cloudrun-mcp/tutorial.md (Terraform + mcp.remote.json)
-cd deploy/cloudrun-mcp/terraform &amp;&amp; terraform init &amp;&amp; terraform apply</code></pre>
+# Full 5-minute walkthrough (fresh-project IAM, Artifact Registry bootstrap, OAuth/JWT modes):
+#   deploy/cloudrun-mcp/tutorial.md
+cp deploy/cloudrun-mcp/terraform/terraform.tfvars.example deploy/cloudrun-mcp/terraform/terraform.tfvars
+cd deploy/cloudrun-mcp/terraform &amp;&amp; terraform init
+terraform apply -target=google_artifact_registry_repository.mcp_images
+cd ../../.. &amp;&amp; gcloud builds submit --region=northamerica-northeast1   --config deploy/cloudrun-mcp/cloudbuild.yaml .
+cd deploy/cloudrun-mcp/terraform &amp;&amp; terraform apply</code></pre>
         </div>
       </div>
     </section>
@@ -961,7 +966,7 @@ cd deploy/cloudrun-mcp/terraform &amp;&amp; terraform init &amp;&amp; terraform 
           <span class="mcp-badge">Agent Plugins 1.0.0 &middot; Tenant-Isolated by Design</span>
           <ul class="proof-notes" style="margin-top: 4px;">
             <li><strong>Identical 5-tool read-only contract across local &amp; cloud</strong>: <code>kc_list_notes</code>, <code>kc_query_vault</code>, <code>kc_read_note</code>, <code>kc_lint_vault</code>, and <code>kc_get_graph_summary</code> work identically over local <code>stdio</code> and Cloud Run <code>streamable-http</code>.</li>
-            <li><strong>Fail-closed isolation &amp; optimistic locking on Cloud Run</strong>: Scopes every request strictly to <code>tenants/&lt;verified_tenant_id&gt;/</code> via Cloud Run IAM, asymmetric OIDC JWT (<code>RS*</code>/<code>ES*</code>/<code>EdDSA</code>), or IAP, rejects client-supplied <code>tenant_id</code> overrides (<code>-32602</code>), and gates opt-in <code>kc_write_note</code> behind GCS <code>if_generation_match</code>.</li>
+            <li><strong>Fail-closed isolation &amp; optimistic locking on Cloud Run</strong>: Scopes every request strictly to <code>tenants/&lt;verified_tenant_id&gt;/</code> via Cloud Run IAM, Google OAuth 2.0 (<code>google_oauth</code> with native <code>invoker_iam_disabled</code> and optional <code>oauth_client_ids</code> pinning), asymmetric OIDC JWT (<code>RS*</code>/<code>ES*</code>/<code>EdDSA</code>), or IAP; rejects client-supplied <code>tenant_id</code> overrides (<code>-32602</code>); and gates opt-in <code>kc_write_note</code> behind GCS <code>if_generation_match</code>.</li>
           </ul>
           <div class="mcp-actions">
             <a class="btn btn-primary" href="https://console.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/GoogleCloudPlatform/knowledge-compiler&amp;cloudshell_tutorial=deploy/cloudrun-mcp/tutorial.md" target="_blank" rel="noopener">

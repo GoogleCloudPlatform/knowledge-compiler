@@ -12,11 +12,11 @@ Deploy a self-hosted, client-isolated **Model Context Protocol (`2025-06-18`)** 
 
 ```
 MCP Client (Antigravity, Claude Desktop, Cursor, Custom ADK/MCP Agents)
-        │  HTTPS POST /mcp  +  Verified Identity Token / OIDC JWT / IAP Assertion
+        │  HTTPS POST /mcp  +  Identity Token / Google OAuth 2.0 / OIDC JWT / IAP
         ▼
 ┌────────────────────────────────────────────────────────────────────────────┐
 │ Cloud Run: knowledge-compiler-mcp (Non-Root Python 3.12, Zero-CDN Graph)  │
-│  1. Cryptographically verifies JWT / IAP / Cloud Run IAM (fail-closed)     │
+│  1. Verifies Google OAuth / OIDC JWT / IAP / Cloud Run IAM (fail-closed)   │
 │  2. Extracts verified tenant_id from server-configured claim or mapping    │
 │  3. Hard-rejects any client-supplied tenant_id / org_id tool argument      │
 │  4. Enforces strict POSIX path containment (blocks .., symlinks, raw/)     │
@@ -36,7 +36,7 @@ MCP Client (Antigravity, Claude Desktop, Cursor, Custom ADK/MCP Agents)
 - **Zero prompt-injection tenant escape:** No MCP tool accepts a `tenant_id`, `org_id`, `client_id`, or `bucket` parameter. Any attempt to pass one returns JSON-RPC `-32602`.
 - **Two-layer isolation:**
   - *Cross-organization:* Each organization deploys into its own GCP project, region, VPC, and optional Cloud KMS CMEK key.
-  - *Within one deployment:* Multi-tenant `oauth_jwt` / `iap` mode scopes every read, search, lint, graph render, and write strictly to `tenants/<verified_tenant_id>/`.
+  - *Within one deployment:* Multi-tenant `google_oauth` / `oauth_jwt` / `iap` mode scopes every read, search, lint, graph render, and write strictly to `tenants/<verified_tenant_id>/`.
 - **Read-only by default:** `kc_write_note` is disabled unless `KC_MCP_ALLOW_WRITES=true`. When enabled, writes are restricted strictly to `wiki/*.md`, require valid OKF frontmatter, enforce GCS `if_generation_match` optimistic concurrency, and never touch immutable `raw/` or read-only `shared/`.
 
 ---
