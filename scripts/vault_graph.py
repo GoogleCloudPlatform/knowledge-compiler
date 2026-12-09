@@ -6424,7 +6424,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       if (mcpBridgeReady) {
         node._markdownPromise = mcpSend("tools/call", {
           name: "kc_read_note",
-          arguments: { path: node.id },
+          arguments: { path: node.id, raw_markdown: true },
         })
           .then(res => {
             let loaded = "";

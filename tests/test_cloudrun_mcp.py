@@ -1036,6 +1036,69 @@ class TestV142McpAppsWriteCaptureAndCompiler(unittest.TestCase):
             GRAPH_RESOURCE_URI,
         )
 
+        # Verify kc_read_note rewrites vault-relative .md links to chat-safe references
+        # by default (preventing broken web redirects) while preserving raw links when
+        # raw_markdown=True (used by the MCP App graph Reader and write edits).
+        link_note = (
+            "---\n"
+            'title: "Link Resolution Check"\n'
+            "type: concept\n"
+            "status: stable\n"
+            "---\n"
+            "See [Alpha Architecture](Topic.md) and [External Docs](https://cloud.google.com/docs).\n"
+            "```markdown\n"
+            "[Keep Inside Fence](../entities/Ignored.md)\n"
+            "```\n"
+        )
+        (self._tmp / "tenants" / "alpha" / "wiki" / "concepts" / "LinkCheck.md").write_text(
+            link_note, encoding="utf-8"
+        )
+        chat_read = self._app.handle_jsonrpc(
+            self._alpha,
+            {
+                "jsonrpc": "2.0",
+                "id": 901,
+                "method": "tools/call",
+                "params": {
+                    "name": "kc_read_note",
+                    "arguments": {"path": "wiki/concepts/LinkCheck.md"},
+                },
+            },
+        )
+        assert chat_read is not None
+        chat_sc = chat_read["result"]["structuredContent"]
+        self.assertIn("**Alpha Architecture** (`wiki/concepts/Topic.md`)", chat_sc["content"])
+        self.assertNotIn("](Topic.md)", chat_sc["content"])
+        self.assertIn("[External Docs](https://cloud.google.com/docs)", chat_sc["content"])
+        self.assertIn("[Keep Inside Fence](../entities/Ignored.md)", chat_sc["content"])
+        self.assertEqual(
+            chat_sc["related_notes"],
+            [{"label": "Alpha Architecture", "path": "wiki/concepts/Topic.md"}],
+        )
+
+        raw_read = self._app.handle_jsonrpc(
+            self._alpha,
+            {
+                "jsonrpc": "2.0",
+                "id": 902,
+                "method": "tools/call",
+                "params": {
+                    "name": "kc_read_note",
+                    "arguments": {
+                        "path": "wiki/concepts/LinkCheck.md",
+                        "raw_markdown": True,
+                    },
+                },
+            },
+        )
+        assert raw_read is not None
+        raw_sc = raw_read["result"]["structuredContent"]
+        self.assertIn("[Alpha Architecture](Topic.md)", raw_sc["content"])
+        self.assertEqual(
+            raw_sc["related_notes"],
+            [{"label": "Alpha Architecture", "path": "wiki/concepts/Topic.md"}],
+        )
+
         # Embedded MCP App resource enables mcpAppMode + lazyMarkdown + SEP-1865 bridge
         res = self._app.handle_jsonrpc(
             self._alpha,

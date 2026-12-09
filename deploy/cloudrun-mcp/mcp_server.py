@@ -40,6 +40,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import posixpath
 import re
 import secrets
 import sys
@@ -99,6 +100,8 @@ _UNTRUSTED_SNIPPET_RE = re.compile(
     r'^<untrusted-snippet\s+source="[^"]*">\s*([\s\S]*?)\s*</untrusted-snippet>$'
 )
 _UNTRUSTED_CLOSE_RE = re.compile(r"</\s*untrusted-source", re.IGNORECASE)
+_MD_LINK_RE = re.compile(r"(?<!!)\[([^\[\]\n]{1,300})\]\(([^()\n]{1,512})\)")
+_FENCE_TOGGLE_RE = re.compile(r"^\s*(?:```|~~~)")
 
 _READ_ONLY_ANNOTATIONS: dict[str, bool] = {
     "readOnlyHint": True,
@@ -158,7 +161,74 @@ def _encode_rel_md_href(rel_path: str) -> str:
 
 def _clean_table_cell(text: str, *, max_len: int = 160) -> str:
     cleaned = re.sub(r"[\r\n]+", " ", str(text or "")).replace("|", "/").strip()
-    return cleaned[:max_len]
+    if len(cleaned) <= max_len:
+        return cleaned
+    cut = cleaned[: max(1, max_len - 1)].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return (cut or cleaned[: max(1, max_len - 1)]) + "…"
+
+
+def _resolve_vault_link_path(note_rel_path: str, raw_href: str) -> str | None:
+    """Resolve a vault-relative Markdown link target against `note_rel_path`."""
+    href = str(raw_href or "").strip()
+    if not href or href.startswith("#"):
+        return None
+    low = href.lower()
+    if low.startswith(("http://", "https://", "mailto:", "tel:", "data:", "javascript:")):
+        return None
+    target_part = href.split("#", 1)[0].strip()
+    if not target_part.lower().endswith(".md"):
+        return None
+    unquoted = urllib.parse.unquote(target_part).replace("\\ ", " ")
+    if unquoted.startswith("/"):
+        joined = unquoted.lstrip("/")
+    else:
+        base_dir = posixpath.dirname(note_rel_path)
+        joined = posixpath.join(base_dir, unquoted) if base_dir else unquoted
+    normalized = posixpath.normpath(joined)
+    if normalized in ("", ".") or normalized.startswith("../") or normalized == "..":
+        return None
+    return normalized
+
+
+def _rewrite_vault_links_for_chat(
+    note_rel_path: str, body: str, *, rewrite_links: bool = True
+) -> tuple[str, list[dict[str, str]]]:
+    """Extract resolved internal vault links and optionally render them chat-safe.
+
+    Prevents chat frontends from rewriting vault-relative Markdown paths like
+    `[BigQuery](../entities/BigQuery.md)` into broken external redirect URLs
+    while preserving external `https://` links and fenced code blocks verbatim.
+    """
+    related: list[dict[str, str]] = []
+    seen_paths: set[str] = set()
+    out_lines: list[str] = []
+    in_fence = False
+
+    for line in str(body or "").splitlines(keepends=True):
+        if _FENCE_TOGGLE_RE.match(line):
+            in_fence = not in_fence
+            out_lines.append(line)
+            continue
+        if in_fence:
+            out_lines.append(line)
+            continue
+
+        def _replace(match: re.Match[str]) -> str:
+            label = match.group(1)
+            href = match.group(2)
+            resolved = _resolve_vault_link_path(note_rel_path, href)
+            if resolved is None:
+                return match.group(0)
+            if resolved not in seen_paths:
+                seen_paths.add(resolved)
+                related.append({"label": label, "path": resolved})
+            if not rewrite_links:
+                return match.group(0)
+            return f"**{label}** (`{resolved}`)"
+
+        out_lines.append(_MD_LINK_RE.sub(_replace, line))
+
+    return "".join(out_lines), related
 
 
 def _upsert_index_entry(
@@ -258,7 +328,7 @@ def _prepend_log_entry(
     today = day_str or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     encoded_href = _encode_rel_md_href(rel_path)
     bullet = (
-        f"- **{action}** | {_clean_table_cell(title, max_len=120)} "
+        f"- **{action}** | {_clean_table_cell(title, max_len=220)} "
         f"([{rel_path}]({encoded_href}), by {caller})"
     )
 
@@ -568,7 +638,12 @@ class KnowledgeCompilerMcpApp:
                 "name": "kc_read_note",
                 "description": (
                     "Read a specific OKF Markdown note by vault-relative path inside "
-                    "the authenticated tenant's vault (or read-only shared/ plane)."
+                    "the authenticated tenant's vault (or read-only shared/ plane). "
+                    "By default, internal vault-relative .md links are rendered as "
+                    "plain note references (**Title** (`wiki/...`)) with a structured "
+                    "`related_notes` list so chat UIs never turn them into broken web URLs; "
+                    "pass raw_markdown=true when retrieving verbatim Markdown before editing "
+                    "with kc_write_note or rendering inside the interactive graph viewer."
                 ),
                 "annotations": dict(_READ_ONLY_ANNOTATIONS),
                 "_meta": {
@@ -585,6 +660,14 @@ class KnowledgeCompilerMcpApp:
                             "type": "string",
                             "description": "Vault-relative Markdown path (e.g. wiki/concepts/Architecture.md).",
                             "minLength": 1,
+                        },
+                        "raw_markdown": {
+                            "type": "boolean",
+                            "description": (
+                                "Return verbatim relative Markdown links without chat-safe "
+                                "reformatting (default false; set true before kc_write_note edits)."
+                            ),
+                            "default": False,
                         },
                     },
                 },
@@ -638,7 +721,9 @@ class KnowledgeCompilerMcpApp:
                     "description": (
                         "Create or update an OKF v0.3 Markdown note strictly under wiki/ "
                         "in the authenticated tenant's vault with duplicate checking, "
-                        "deterministic index.md/log.md bookkeeping, and optimistic concurrency."
+                        "deterministic index.md/log.md bookkeeping, and optimistic concurrency. "
+                        "Encode spaces inside relative Markdown links with %20 (never backslashes), "
+                        "and call kc_read_note with raw_markdown=true before updating an existing note."
                     ),
                     "annotations": dict(_MUTATING_ANNOTATIONS),
                     "inputSchema": {
@@ -1004,6 +1089,7 @@ class KnowledgeCompilerMcpApp:
             rel_path = str(args.get("path") or "").strip()
             if not rel_path:
                 raise ValueError("'path' must be a non-empty string")
+            raw_markdown = bool(args.get("raw_markdown", False))
             rec = self.store.read_note(
                 auth.tenant_id, rel_path, allow_shared=self.enable_shared_patterns
             )
@@ -1011,7 +1097,13 @@ class KnowledgeCompilerMcpApp:
             fm = parse_frontmatter(yaml_text, strict=False) if yaml_text else {}
             trust_tier = derive_trust_tier(fm) if isinstance(fm, dict) else "unverified"
             is_untrusted = rec.plane == "tenant" and rec.rel_path.startswith("raw/")
-            out_body = _fence_untrusted_source(rec.rel_path, body) if is_untrusted else body
+            if is_untrusted:
+                rendered_body = _fence_untrusted_source(rec.rel_path, body)
+                related_notes: list[dict[str, str]] = []
+            else:
+                rendered_body, related_notes = _rewrite_vault_links_for_chat(
+                    rec.rel_path, body, rewrite_links=(not raw_markdown)
+                )
             return _tool_text_result(
                 {
                     "tenant_id": auth.tenant_id,
@@ -1021,8 +1113,9 @@ class KnowledgeCompilerMcpApp:
                     "size_bytes": rec.size_bytes,
                     "trust_tier": trust_tier,
                     "untrusted_source": is_untrusted,
+                    "related_notes": related_notes,
                     "frontmatter": fm if isinstance(fm, dict) else {},
-                    "content": out_body,
+                    "content": rendered_body,
                 }
             )
 
