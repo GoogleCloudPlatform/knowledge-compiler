@@ -115,6 +115,8 @@ Print the ready-to-paste client configuration:
 terraform output -raw mcp_client_config_snippet
 ```
 
+> **Interactive MCP Apps (`text/html;profile=mcp-app`):** In MCP Apps-compatible hosts, asking the assistant to summarize your knowledge graph invokes `kc_get_graph_summary` (bound to `ui://knowledge-compiler/graph-explorer`) and renders the interactive 60 FPS 2D/3D WebGL Knowledge Graph inline inside the chat response.
+
 ## Done!
 
 <walkthrough-conclusion-trophy></walkthrough-conclusion-trophy>
