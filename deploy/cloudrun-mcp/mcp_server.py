@@ -78,7 +78,7 @@ logger = logging.getLogger(__name__)
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
 SERVER_NAME = "knowledge-compiler-mcp"
-SERVER_VERSION = "1.4.2"
+SERVER_VERSION = "1.4.3"
 MAX_REQUEST_BYTES = 1_048_576  # 1 MiB JSON-RPC body cap
 GRAPH_RESOURCE_URI = "ui://knowledge-compiler/graph-explorer"
 INDEX_RESOURCE_URI = "okf://tenant/index.md"
@@ -631,6 +631,13 @@ class KnowledgeCompilerMcpApp:
                             "description": "Also search read-only shared patterns (default true).",
                             "default": True,
                         },
+                        "expand_hops": {
+                            "type": "integer",
+                            "description": "Expand top BM25 hits across 1-hop typed OKF epistemic edges (0=off [default], 1=1-hop graph expansion).",
+                            "minimum": 0,
+                            "maximum": 1,
+                            "default": 0,
+                        },
                     },
                 },
             },
@@ -1045,13 +1052,23 @@ class KnowledgeCompilerMcpApp:
             limit = max(1, min(25, int(args.get("limit", 8))))
             include_raw = bool(args.get("include_raw", False))
             include_shared = bool(args.get("include_shared", True)) and self.enable_shared_patterns
+            expand_hops = max(0, min(1, int(args.get("expand_hops", 0))))
 
             tenant_dir, shared_dir = self.store.materialize_tenant_dir(
                 auth.tenant_id, include_shared=include_shared
             )
             results: list[dict[str, Any]] = []
+            epistemic_alerts: list[dict[str, Any]] = []
             if tenant_dir.is_dir():
-                res = search_vault(tenant_dir, query, limit=limit, include_raw=include_raw)
+                res = search_vault(
+                    tenant_dir,
+                    query,
+                    limit=limit,
+                    include_raw=include_raw,
+                    expand_hops=expand_hops,
+                )
+                if expand_hops > 0:
+                    epistemic_alerts.extend(res.get("epistemic_alerts", []))
                 for hit in res.get("results", []):
                     item = dict(hit)
                     item["plane"] = "tenant"
@@ -1065,7 +1082,13 @@ class KnowledgeCompilerMcpApp:
                         item["excerpt"] = _fence_untrusted_source(hit_path, inner_excerpt)
                     results.append(item)
             if include_shared and shared_dir is not None and shared_dir.is_dir():
-                s_res = search_vault(shared_dir, query, limit=limit, include_raw=False)
+                s_res = search_vault(
+                    shared_dir,
+                    query,
+                    limit=limit,
+                    include_raw=False,
+                    expand_hops=expand_hops,
+                )
                 for hit in s_res.get("results", []):
                     item = dict(hit)
                     item["plane"] = "shared"
@@ -1076,14 +1099,16 @@ class KnowledgeCompilerMcpApp:
 
             results.sort(key=lambda r: float(r.get("score", 0.0)), reverse=True)
             results = results[:limit]
-            return _tool_text_result(
-                {
-                    "tenant_id": auth.tenant_id,
-                    "query": query,
-                    "total_results": len(results),
-                    "results": results,
-                }
-            )
+            out_payload: dict[str, Any] = {
+                "tenant_id": auth.tenant_id,
+                "query": query,
+                "total_results": len(results),
+                "results": results,
+            }
+            if expand_hops > 0:
+                out_payload["expand_hops"] = expand_hops
+                out_payload["epistemic_alerts"] = epistemic_alerts
+            return _tool_text_result(out_payload)
 
         if name == "kc_read_note":
             rel_path = str(args.get("path") or "").strip()

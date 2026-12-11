@@ -57,6 +57,10 @@ Follow these 4 mandatory steps:
    ```bash
    python3 <plugin_dir>/scripts/vault_query.py "<query>" --vault "${OBSIDIAN_VAULT_PATH:-$HOME/ObsidianVault}" --json
    ```
+   - For multi-hop architectural questions or deprecated/conflicting design lookups, pass `--expand-hops 1` to traverse 1-hop typed OKF epistemic edges (`SUPERSEDES`, `CONTRADICTS`, `CORROBORATES`, `EXTENDS`, `COMPLEMENTS`), automatically promote active replacements over `deprecated` traps, and attach structured `epistemic_alerts`:
+     ```bash
+     python3 <plugin_dir>/scripts/vault_query.py "<query>" --vault "${OBSIDIAN_VAULT_PATH:-$HOME/ObsidianVault}" --expand-hops 1 --json
+     ```
    - To include the shared sanitized pattern repository (`$OKF_PATTERNS_PATH`) with automatic outbound DLP query scrubbing, pass `--federated`:
      ```bash
      python3 <plugin_dir>/scripts/vault_query.py "<query>" --vault "${OBSIDIAN_VAULT_PATH:-$HOME/ObsidianVault}" --federated --json

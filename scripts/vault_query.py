@@ -32,6 +32,8 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import contextlib
+import io
 import json
 import math
 import os
@@ -60,6 +62,20 @@ FIELD_WEIGHT_BODY: float = 1.0
 CONCEPT_OR_PATTERN_BOOST: float = 1.2
 DEPRECATED_OR_ARCHIVED_DEMOTION: float = 0.4
 RAW_NOTE_WEIGHT: float = 0.7
+
+# 1-hop typed epistemic graph expansion weights (used only when expand_hops >= 1)
+_GRAPH_EDGE_WEIGHTS: dict[str, float] = {
+    "SUPERSEDES": 0.85,
+    "CONTRADICTS": 0.48,
+    "CORROBORATES": 0.42,
+    "EXTENDS": 0.38,
+    "COMPLEMENTS": 0.28,
+    "LINKS_TO": 0.10,
+}
+_ALERT_EDGE_TYPES: frozenset[str] = frozenset({"SUPERSEDES", "CONTRADICTS"})
+_ANCHOR_FILENAMES: frozenset[str] = frozenset(
+    {"index.md", "log.md", "purpose.md", "gemini.md", "agents.md", "claude.md", "readme.md"}
+)
 
 IGNORED_PATH_PARTS: frozenset[str] = frozenset(
     {".obsidian", ".git", "__pycache__", ".venv", ".agents", ".gemini"}
@@ -887,6 +903,274 @@ def score_notes_bm25(
     return scored_results[: max(1, limit)] if limit > 0 else scored_results
 
 
+def _is_anchor_rel_path(rel_path: str) -> bool:
+    """Return True if `rel_path` is a root/directory navigation anchor rather than a content note."""
+    norm = str(rel_path or "").replace("\\", "/").strip("/")
+    if not norm:
+        return True
+    base = norm.rsplit("/", 1)[-1].lower()
+    return base in _ANCHOR_FILENAMES
+
+
+def _expand_hits_with_graph(
+    v_root: Path,
+    base_hits: list[dict[str, Any]],
+    *,
+    limit: int,
+    include_raw: bool,
+    expand_hops: int,
+    graph_data: dict[str, Any] | None = None,
+    seed_k: int = 3,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Expand BM25 seed hits across 1-hop typed OKF epistemic edges.
+
+    - Never pulls root/folder navigation anchors (`index.md`, `log.md`, `purpose.md`).
+    - Promotes active `SUPERSEDES` replacements when a `deprecated` note matches the query,
+      and prevents deprecated traps from receiving upward `SUPERSEDES` boosts.
+    - Surfaces `SUPERSEDES` and `CONTRADICTS` links as structured `epistemic_alerts`.
+    """
+    if not base_hits or expand_hops <= 0:
+        return base_hits[: max(1, limit)] if limit > 0 else base_hits, []
+
+    if graph_data is None:
+        import vault_graph  # Lazy import to avoid circular import with federation_provider
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            graph_data = vault_graph.build_vault_graph(
+                v_root,
+                v_root / ".kc_no_shared_plane",
+                include_ace_brain=False,
+            )
+
+    nodes_list = graph_data.get("nodes", [])
+    edges_list = graph_data.get("edges") or graph_data.get("links") or []
+    nodes_by_id: dict[str, dict[str, Any]] = {}
+    for nd in nodes_list:
+        nid = str(nd.get("id") or "")
+        if not nid or str(nd.get("source_plane") or "local_vault") != "local_vault":
+            continue
+        nodes_by_id[nid] = nd
+
+    # Build directed + undirected typed adjacency strictly among eligible local notes
+    adj: dict[str, list[tuple[str, str, str]]] = {}
+    non_anchor_degree: Counter[str] = Counter()
+    for edge in edges_list:
+        src = str(edge.get("source") or "")
+        dst = str(edge.get("target") or "")
+        etype = str(edge.get("type") or "LINKS_TO").upper()
+        if not src or not dst or src == dst:
+            continue
+        if src not in nodes_by_id or dst not in nodes_by_id:
+            continue
+        if _is_anchor_rel_path(src) or _is_anchor_rel_path(dst):
+            continue
+        if not include_raw and (src.startswith("raw/") or dst.startswith("raw/")):
+            continue
+        adj.setdefault(src, []).append((dst, etype, "outbound"))
+        adj.setdefault(dst, []).append((src, etype, "inbound"))
+        non_anchor_degree[src] += 1
+        non_anchor_degree[dst] += 1
+
+    hits_by_id: dict[str, dict[str, Any]] = {
+        str(h["id"]): dict(h) for h in base_hits
+    }
+    seeds = base_hits[: max(1, min(seed_k, len(base_hits)))]
+
+    # Track per-neighbor expansion contributions and provenance edges
+    neighbor_contribs: dict[str, list[float]] = {}
+    neighbor_edges: dict[str, list[dict[str, str]]] = {}
+    supersedes_promoted: set[str] = set()
+
+    for rank_idx, seed in enumerate(seeds):
+        seed_id = str(seed["id"])
+        seed_score = float(seed.get("bm25_score", seed.get("score", 0.0)))
+        if seed_score <= 0.0:
+            continue
+        seed_status = str(seed.get("status") or "stable").lower()
+        seed_is_deprecated = seed_status in _DEMOTED_STATUSES
+        rank_decay = 1.0 / (1.0 + 0.35 * rank_idx)
+
+        for nbr_id, etype, direction in adj.get(seed_id, []):
+            nbr_node = nodes_by_id.get(nbr_id)
+            if not nbr_node:
+                continue
+            nbr_status = str(nbr_node.get("status") or "stable").lower()
+            nbr_is_deprecated = nbr_status in _DEMOTED_STATUSES
+            weight = _GRAPH_EDGE_WEIGHTS.get(etype, 0.10)
+
+            effective_seed_score = seed_score
+            if etype == "SUPERSEDES":
+                if seed_is_deprecated and not nbr_is_deprecated:
+                    # Restore pre-demotion lexical relevance so active replacement outranks deprecated trap
+                    effective_seed_score = seed_score / DEPRECATED_OR_ARCHIVED_DEMOTION
+                    supersedes_promoted.add(nbr_id)
+                elif nbr_is_deprecated:
+                    # Never promote a deprecated note via SUPERSEDES
+                    continue
+            elif etype == "CONTRADICTS":
+                if seed_is_deprecated and not nbr_is_deprecated:
+                    effective_seed_score = seed_score / DEPRECATED_OR_ARCHIVED_DEMOTION
+
+            deg_damp = 1.0 / math.log2(2.5 + float(non_anchor_degree.get(nbr_id, 1)))
+            contrib = effective_seed_score * weight * rank_decay * deg_damp
+            if nbr_is_deprecated:
+                contrib *= DEPRECATED_OR_ARCHIVED_DEMOTION
+            if contrib <= 0.0:
+                continue
+
+            neighbor_contribs.setdefault(nbr_id, []).append(contrib)
+            neighbor_edges.setdefault(nbr_id, []).append(
+                {
+                    "from": seed_id,
+                    "type": etype,
+                    "direction": direction,
+                }
+            )
+
+    # Materialize any graph-reached candidate not already present in base_hits
+    for nbr_id, contribs in neighbor_contribs.items():
+        if nbr_id in hits_by_id:
+            continue
+        nbr_path = v_root / nbr_id
+        if not nbr_path.is_file() or nbr_path.is_symlink():
+            continue
+        try:
+            content = nbr_path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        is_raw = nbr_id.startswith("raw/")
+        fields = extract_note_fields(content, nbr_path.stem)
+        fm = fields["frontmatter"]
+        plain_excerpt = _build_plain_excerpt(fields["excerpt_source"], max_chars=240)
+        if is_raw:
+            raw_title = fields["title"]
+            snippet_payload = (
+                f"[{raw_title}] {plain_excerpt}"
+                if raw_title and raw_title != plain_excerpt
+                else plain_excerpt
+            )
+            excerpt = format_untrusted_raw_snippet(nbr_id, snippet_payload)
+            out_id = _escape_xml_attr(nbr_id)
+            out_title = _escape_xml_text(raw_title)
+            out_type = _escape_xml_text(fields["type"] or "raw")
+            out_status = _escape_xml_text(fields["status"])
+            out_tags = [_escape_xml_text(t) for t in fields["tags"]]
+            out_aliases = [_escape_xml_text(a) for a in fields["aliases"]]
+        else:
+            excerpt = plain_excerpt
+            out_id = nbr_id
+            out_title = fields["title"]
+            out_type = fields["type"] or "concept"
+            out_status = fields["status"]
+            out_tags = fields["tags"]
+            out_aliases = fields["aliases"]
+        hits_by_id[nbr_id] = {
+            "id": out_id,
+            "rel_path": out_id,
+            "title": out_title,
+            "label": out_title,
+            "type": out_type,
+            "status": out_status,
+            "score": 0.0,
+            "bm25_score": 0.0,
+            "trust_tier": okf.derive_trust_tier(fm),
+            "is_stale": okf.is_stale(fm),
+            "tags": out_tags,
+            "aliases": out_aliases,
+            "excerpt": excerpt,
+            "untrusted": is_raw,
+        }
+
+    # Combine base BM25 + graph boost (strongest edge + 15% multi-seed bridge bonus)
+    merged: list[dict[str, Any]] = []
+    for nid, item in hits_by_id.items():
+        contribs = sorted(neighbor_contribs.get(nid, []), reverse=True)
+        if contribs:
+            boost = contribs[0] + 0.15 * sum(contribs[1:])
+        else:
+            boost = 0.0
+        base_bm25 = float(item.get("bm25_score", item.get("score", 0.0)))
+        hybrid_score = round(base_bm25 + boost, 4)
+        if hybrid_score <= 0.0:
+            continue
+
+        # Deduplicate provenance edges keeping strongest typed relations first
+        seen_edge_keys: set[tuple[str, str]] = set()
+        via_edges: list[dict[str, str]] = []
+        raw_via = sorted(
+            neighbor_edges.get(nid, []),
+            key=lambda e: (-_GRAPH_EDGE_WEIGHTS.get(e["type"], 0.0), e["from"]),
+        )
+        for ev in raw_via:
+            ekey = (ev["from"], ev["type"])
+            if ekey not in seen_edge_keys:
+                seen_edge_keys.add(ekey)
+                via_edges.append(ev)
+                if len(via_edges) >= 3:
+                    break
+
+        # Collect direct SUPERSEDES / CONTRADICTS epistemic alerts on this note
+        note_alerts: list[dict[str, str]] = []
+        seen_alert_keys: set[tuple[str, str]] = set()
+        for nbr_id, etype, direction in adj.get(nid, []):
+            if etype not in _ALERT_EDGE_TYPES:
+                continue
+            akey = (etype, nbr_id)
+            if akey in seen_alert_keys:
+                continue
+            seen_alert_keys.add(akey)
+            nbr_node = nodes_by_id.get(nbr_id, {})
+            note_alerts.append(
+                {
+                    "type": etype,
+                    "direction": direction,
+                    "related_id": nbr_id,
+                    "related_title": str(nbr_node.get("label") or nbr_id),
+                    "related_status": str(nbr_node.get("status") or "stable"),
+                }
+            )
+
+        out_item = dict(item)
+        out_item["score"] = hybrid_score
+        out_item["graph_boost"] = round(boost, 4)
+        out_item["graph_expanded"] = bool(boost > 0.0)
+        out_item["via_edges"] = via_edges
+        out_item["epistemic_alerts"] = note_alerts
+        merged.append(out_item)
+
+    merged.sort(
+        key=lambda r: (
+            -float(r["score"]),
+            0 if str(r.get("status", "stable")).lower() not in _DEMOTED_STATUSES else 1,
+            str(r["id"]),
+        )
+    )
+    top_results = merged[: max(1, limit)] if limit > 0 else merged
+
+    # Aggregate unique top-level epistemic alerts across returned results
+    top_alerts: list[dict[str, Any]] = []
+    seen_top_alert: set[tuple[str, str, str]] = set()
+    for res_item in top_results:
+        rid = str(res_item["id"])
+        for alert in res_item.get("epistemic_alerts", []):
+            pair = tuple(sorted((rid, str(alert["related_id"]))))
+            tkey = (str(alert["type"]), pair[0], pair[1])
+            if tkey in seen_top_alert:
+                continue
+            seen_top_alert.add(tkey)
+            top_alerts.append(
+                {
+                    "type": alert["type"],
+                    "source": rid,
+                    "related": alert["related_id"],
+                    "related_title": alert["related_title"],
+                    "related_status": alert["related_status"],
+                }
+            )
+
+    return top_results, top_alerts
+
+
 def search_vault(
     vault_root: Path | str,
     query: str,
@@ -894,17 +1178,45 @@ def search_vault(
     limit: int = 10,
     include_raw: bool = False,
     subdirs: tuple[str, ...] | None = None,
+    expand_hops: int = 0,
+    graph_data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Execute a stateless multi-field Okapi BM25 search across `vault_root`."""
+    """Execute a stateless multi-field Okapi BM25 search across `vault_root`.
+
+    When `expand_hops >= 1`, performs 1-hop typed OKF epistemic edge expansion
+    over the local vault graph (`SUPERSEDES`, `CONTRADICTS`, `CORROBORATES`,
+    `EXTENDS`, `COMPLEMENTS`, `LINKS_TO`) and attaches `epistemic_alerts`.
+    """
     v_root = Path(vault_root).expanduser().resolve()
     q_tokens = tokenize_for_bm25(query)
+    hops = max(0, min(1, int(expand_hops)))
     hits = score_notes_bm25(
         v_root,
         query,
         subdirs=subdirs,
         include_raw=include_raw,
-        limit=limit,
+        limit=0 if hops > 0 else limit,
     )
+    if hops > 0:
+        expanded_hits, top_alerts = _expand_hits_with_graph(
+            v_root,
+            hits,
+            limit=limit,
+            include_raw=include_raw,
+            expand_hops=hops,
+            graph_data=graph_data,
+        )
+        return {
+            "query": query,
+            "tokens": q_tokens,
+            "vault": str(v_root),
+            "include_raw": include_raw,
+            "expand_hops": hops,
+            "total_results": len(expanded_hits),
+            "epistemic_alerts": top_alerts,
+            "results": expanded_hits,
+        }
+
     return {
         "query": query,
         "tokens": q_tokens,
@@ -1142,6 +1454,13 @@ def main(argv: list[str] | None = None) -> int:
         help="Also search raw/**/*.md notes with 0.7x weight and <untrusted-snippet> fencing.",
     )
     parser.add_argument(
+        "--expand-hops",
+        type=int,
+        choices=(0, 1),
+        default=0,
+        help="Expand top BM25 hits across 1-hop typed OKF epistemic edges (0=off [default], 1=1-hop graph expansion).",
+    )
+    parser.add_argument(
         "--federated",
         action="store_true",
         help="Query both the local vault and the shared OKF patterns repository.",
@@ -1233,6 +1552,7 @@ def main(argv: list[str] | None = None) -> int:
         args.query,
         limit=limit,
         include_raw=bool(args.include_raw),
+        expand_hops=int(args.expand_hops),
     )
     if args.json:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
@@ -1246,10 +1566,22 @@ def main(argv: list[str] | None = None) -> int:
                     f"  - [UNTRUSTED RAW] (score={item['score']:.4f}) {item['excerpt']}"
                 )
             else:
+                boost_suffix = ""
+                if item.get("graph_boost", 0.0) > 0:
+                    edge_types = ",".join(
+                        dict.fromkeys(e["type"] for e in item.get("via_edges", []))
+                    )
+                    boost_suffix = f", graph=+{item['graph_boost']:.4f}" + (
+                        f" via {edge_types}" if edge_types else ""
+                    )
                 print(
-                    f"  - [{item['id']}] {item['title']} (score={item['score']:.4f})\n"
+                    f"  - [{item['id']}] {item['title']} (score={item['score']:.4f}{boost_suffix})\n"
                     f"    {item['excerpt']}"
                 )
+        for alert in payload.get("epistemic_alerts", []):
+            print(
+                f"  ! [{alert['type']}] {alert['source']} <-> {alert['related']} ({alert['related_status']})"
+            )
     return 0
 
 

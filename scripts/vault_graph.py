@@ -8471,7 +8471,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       };
       mcpSend("ui/initialize", {
         protocolVersion: "2025-06-18",
-        clientInfo: { name: "knowledge-compiler-graph-explorer", version: "1.4.2" },
+        clientInfo: { name: "knowledge-compiler-graph-explorer", version: "1.4.3" },
         appCapabilities: { availableDisplayModes: ["inline", "pip", "fullscreen"] },
       })
         .then(result => {

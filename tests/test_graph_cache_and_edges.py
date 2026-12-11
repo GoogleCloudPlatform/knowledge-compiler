@@ -123,14 +123,25 @@ def _find_node_binary() -> Path | None:
         p = Path(which_node)
         if p.is_file() and os.access(p, os.X_OK):
             return p
-    candidates = sorted(
-        Path("/var/tmp").glob(
-            "sar.server.*/server_impl.runfiles/*/third_party/*/cmd/hub/server/node_basic"
+    search_roots: list[Path] = [Path("/var/tmp")]
+    for raw_entry in os.environ.get("PATH", "").split(os.pathsep):
+        if "server_impl.runfiles" in raw_entry:
+            cur = Path(raw_entry)
+            for parent in (cur, *cur.parents):
+                if parent.name == "server_impl.runfiles":
+                    search_roots.append(parent.parent.parent)
+                    break
+    for root in search_roots:
+        if not root.is_dir():
+            continue
+        candidates = sorted(
+            root.glob(
+                "sar.server.*/server_impl.runfiles/*/third_party/*/cmd/hub/server/node_basic"
+            )
         )
-    )
-    for cand in candidates:
-        if cand.is_file() and os.access(cand, os.X_OK):
-            return cand
+        for cand in candidates:
+            if cand.is_file() and os.access(cand, os.X_OK):
+                return cand
     return None
 
 

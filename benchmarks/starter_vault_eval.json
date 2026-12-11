@@ -1,0 +1,836 @@
+{
+  "schema_version": "1.0",
+  "suite_name": "starter-vault-okf-v03",
+  "description": "Clean-room retrieval, multi-hop graph traversal, epistemic deprecation/contradiction, abstention, and duplicate-detection benchmark grounded in examples/starter-vault/.",
+  "vault": "examples/starter-vault",
+  "retrieval_cases": [
+    {
+      "id": "sh-01",
+      "category": "single_hop",
+      "query": "How do I enforce mandatory partition filters on BigQuery event tables?",
+      "expected_any": [
+        "wiki/patterns/Partition Filter Enforcement Guardrail.md",
+        "wiki/concepts/BigQuery Partitioning and Clustering.md"
+      ],
+      "expected_all": [
+        "wiki/patterns/Partition Filter Enforcement Guardrail.md"
+      ],
+      "deprecated_traps": [
+        "wiki/concepts/Legacy Unpartitioned Daily Batch Table.md"
+      ],
+      "expected_epistemic_edges": [],
+      "required_facts": [
+        "require_partition_filter",
+        "event_ts"
+      ],
+      "forbidden_stale_claims": [
+        "use analytics.events_daily_batch"
+      ]
+    },
+    {
+      "id": "sh-02",
+      "category": "single_hop",
+      "query": "How does Workload Identity Federation eliminate service account JSON keys and enforce org policy?",
+      "expected_any": [
+        "wiki/concepts/Workload Identity Federation.md"
+      ],
+      "expected_all": [
+        "wiki/concepts/Workload Identity Federation.md"
+      ],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [],
+      "required_facts": [
+        "iam.managed.disableServiceAccountKeyCreation",
+        "OIDC"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "sh-03",
+      "category": "single_hop",
+      "query": "How does W3C traceparent propagate OpenTelemetry spans across Cloud Run and Pub/Sub?",
+      "expected_any": [
+        "wiki/patterns/OpenTelemetry Trace Propagation Across Services.md"
+      ],
+      "expected_all": [
+        "wiki/patterns/OpenTelemetry Trace Propagation Across Services.md"
+      ],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [],
+      "required_facts": [
+        "traceparent",
+        "32-character"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "sh-04",
+      "category": "single_hop",
+      "query": "What traffic split steps and hold windows are used for Cloud Run canary rollouts and rollbacks?",
+      "expected_any": [
+        "wiki/patterns/Revision Traffic Splitting and Canary Rollback.md"
+      ],
+      "expected_all": [
+        "wiki/patterns/Revision Traffic Splitting and Canary Rollback.md"
+      ],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [],
+      "required_facts": [
+        "5",
+        "25",
+        "50",
+        "100"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "sh-05",
+      "category": "single_hop",
+      "query": "How does the loader use Cloud SQL for PostgreSQL as an idempotency ledger?",
+      "expected_any": [
+        "wiki/entities/Cloud SQL for PostgreSQL.md",
+        "wiki/patterns/Idempotent Event Consumer and Dead-Letter Queue.md"
+      ],
+      "expected_all": [
+        "wiki/entities/Cloud SQL for PostgreSQL.md"
+      ],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [],
+      "required_facts": [
+        "processed_events",
+        "event_id"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "sh-06",
+      "category": "single_hop",
+      "query": "What is the scope of Pub/Sub exactly-once delivery and dead-letter maximum delivery attempts?",
+      "expected_any": [
+        "wiki/patterns/Idempotent Event Consumer and Dead-Letter Queue.md",
+        "wiki/entities/Cloud PubSub.md"
+      ],
+      "expected_all": [
+        "wiki/patterns/Idempotent Event Consumer and Dead-Letter Queue.md"
+      ],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [],
+      "required_facts": [
+        "pull subscriptions",
+        "5 and 100"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "sh-07",
+      "category": "single_hop",
+      "query": "How should we choose between Cloud Run and GKE Autopilot for stateless versus stateful workloads?",
+      "expected_any": [
+        "wiki/synthesis/Cloud Run vs GKE Autopilot Decision Matrix.md",
+        "wiki/concepts/GKE Autopilot.md"
+      ],
+      "expected_all": [
+        "wiki/synthesis/Cloud Run vs GKE Autopilot Decision Matrix.md"
+      ],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [],
+      "required_facts": [
+        "Cloud Run",
+        "GKE Autopilot",
+        "sessionizer"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "sh-08",
+      "category": "single_hop",
+      "query": "What IAM permissions and INFORMATION_SCHEMA views are required by the BigQuery Partition Pruning Check?",
+      "expected_any": [
+        "wiki/concepts/BigQuery Partition Pruning Check.md"
+      ],
+      "expected_all": [
+        "wiki/concepts/BigQuery Partition Pruning Check.md"
+      ],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [],
+      "required_facts": [
+        "INFORMATION_SCHEMA.JOBS",
+        "bigquery.jobs.listAll",
+        "TABLE_STORAGE"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "sh-09",
+      "category": "single_hop",
+      "query": "What are the five ordered launch gates in the Production Readiness and Observability Checklist?",
+      "expected_any": [
+        "wiki/synthesis/Production Readiness and Observability Checklist.md"
+      ],
+      "expected_all": [
+        "wiki/synthesis/Production Readiness and Observability Checklist.md"
+      ],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [],
+      "required_facts": [
+        "Keyless identity",
+        "Safe rollout"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "sh-10",
+      "category": "single_hop",
+      "query": "What are the partition expiration rules and clustering column order for analytics.events?",
+      "expected_any": [
+        "wiki/concepts/BigQuery Partitioning and Clustering.md",
+        "wiki/sources/BigQuery Governance Notes Summary.md"
+      ],
+      "expected_all": [
+        "wiki/concepts/BigQuery Partitioning and Clustering.md"
+      ],
+      "deprecated_traps": [
+        "wiki/concepts/Legacy Unpartitioned Daily Batch Table.md"
+      ],
+      "expected_epistemic_edges": [],
+      "required_facts": [
+        "400",
+        "tenant_id",
+        "event_type"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "mh-01",
+      "category": "multi_hop",
+      "query": "What SQL verification artifact proves our daily event_ts table layout is actually saving bytes?",
+      "expected_any": [
+        "wiki/concepts/BigQuery Partitioning and Clustering.md",
+        "wiki/concepts/BigQuery Partition Pruning Check.md"
+      ],
+      "expected_all": [
+        "wiki/concepts/BigQuery Partitioning and Clustering.md",
+        "wiki/concepts/BigQuery Partition Pruning Check.md"
+      ],
+      "deprecated_traps": [
+        "wiki/concepts/Legacy Unpartitioned Daily Batch Table.md"
+      ],
+      "expected_epistemic_edges": [
+        "CORROBORATES"
+      ],
+      "required_facts": [
+        "PARTITION BY DATE(event_ts)",
+        "INFORMATION_SCHEMA.JOBS"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "mh-02",
+      "category": "multi_hop",
+      "query": "How do Pub/Sub subscriptions isolate poison messages that repeatedly fail delivery?",
+      "expected_any": [
+        "wiki/concepts/Event-Driven PubSub Pipelines.md",
+        "wiki/patterns/Idempotent Event Consumer and Dead-Letter Queue.md"
+      ],
+      "expected_all": [
+        "wiki/concepts/Event-Driven PubSub Pipelines.md",
+        "wiki/patterns/Idempotent Event Consumer and Dead-Letter Queue.md"
+      ],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [
+        "EXTENDS",
+        "COMPLEMENTS"
+      ],
+      "required_facts": [
+        "events-dead-letter",
+        "event_id"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "mh-03",
+      "category": "multi_hop",
+      "query": "What release safety pattern extends Cloud Run Serverless Containers to limit blast radius during deployments?",
+      "expected_any": [
+        "wiki/concepts/Cloud Run Serverless Containers.md",
+        "wiki/patterns/Revision Traffic Splitting and Canary Rollback.md"
+      ],
+      "expected_all": [
+        "wiki/concepts/Cloud Run Serverless Containers.md",
+        "wiki/patterns/Revision Traffic Splitting and Canary Rollback.md"
+      ],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [
+        "EXTENDS"
+      ],
+      "required_facts": [
+        "revision",
+        "5"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "mh-04",
+      "category": "multi_hop",
+      "query": "What cross-service telemetry pattern complements staged canary traffic promotion to supply health gate evidence?",
+      "expected_any": [
+        "wiki/patterns/Revision Traffic Splitting and Canary Rollback.md",
+        "wiki/patterns/OpenTelemetry Trace Propagation Across Services.md"
+      ],
+      "expected_all": [
+        "wiki/patterns/Revision Traffic Splitting and Canary Rollback.md",
+        "wiki/patterns/OpenTelemetry Trace Propagation Across Services.md"
+      ],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [
+        "COMPLEMENTS"
+      ],
+      "required_facts": [
+        "traceparent",
+        "rollback"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "mh-05",
+      "category": "multi_hop",
+      "query": "How does managed pod-centric Kubernetes mode extend GKE without long-lived service account keys?",
+      "expected_any": [
+        "wiki/concepts/GKE Autopilot.md",
+        "wiki/entities/Google Kubernetes Engine.md",
+        "wiki/concepts/Workload Identity Federation.md"
+      ],
+      "expected_all": [
+        "wiki/concepts/GKE Autopilot.md",
+        "wiki/entities/Google Kubernetes Engine.md"
+      ],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [
+        "EXTENDS"
+      ],
+      "required_facts": [
+        "Autopilot",
+        "Workload Identity"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "mh-06",
+      "category": "multi_hop",
+      "query": "How does the relational idempotency ledger avoid database passwords using short-lived tokens?",
+      "expected_any": [
+        "wiki/entities/Cloud SQL for PostgreSQL.md",
+        "wiki/concepts/Workload Identity Federation.md"
+      ],
+      "expected_all": [
+        "wiki/entities/Cloud SQL for PostgreSQL.md",
+        "wiki/concepts/Workload Identity Federation.md"
+      ],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [
+        "COMPLEMENTS"
+      ],
+      "required_facts": [
+        "IAM database authentication",
+        "Cloud SQL"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "mh-07",
+      "category": "multi_hop",
+      "query": "Which preventive scan control pairs with the weekly INFORMATION_SCHEMA pruning audit?",
+      "expected_any": [
+        "wiki/patterns/Partition Filter Enforcement Guardrail.md",
+        "wiki/concepts/BigQuery Partition Pruning Check.md"
+      ],
+      "expected_all": [
+        "wiki/patterns/Partition Filter Enforcement Guardrail.md",
+        "wiki/concepts/BigQuery Partition Pruning Check.md"
+      ],
+      "deprecated_traps": [
+        "wiki/concepts/Legacy Unpartitioned Daily Batch Table.md"
+      ],
+      "expected_epistemic_edges": [
+        "COMPLEMENTS"
+      ],
+      "required_facts": [
+        "require_partition_filter",
+        "lookback_days"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "mh-08",
+      "category": "multi_hop",
+      "query": "When poison messages land in a dead-letter topic, how do engineers tie them back to the originating HTTP request?",
+      "expected_any": [
+        "wiki/patterns/OpenTelemetry Trace Propagation Across Services.md",
+        "wiki/patterns/Idempotent Event Consumer and Dead-Letter Queue.md"
+      ],
+      "expected_all": [
+        "wiki/patterns/OpenTelemetry Trace Propagation Across Services.md",
+        "wiki/patterns/Idempotent Event Consumer and Dead-Letter Queue.md"
+      ],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [
+        "COMPLEMENTS"
+      ],
+      "required_facts": [
+        "traceparent",
+        "dead-letter"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "mh-09",
+      "category": "multi_hop",
+      "query": "What pre-launch readiness sequence gates the end-to-end serverless analytics reference architecture?",
+      "expected_any": [
+        "wiki/synthesis/Google Cloud Serverless Analytics Reference.md",
+        "wiki/synthesis/Production Readiness and Observability Checklist.md"
+      ],
+      "expected_all": [
+        "wiki/synthesis/Google Cloud Serverless Analytics Reference.md",
+        "wiki/synthesis/Production Readiness and Observability Checklist.md"
+      ],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [
+        "EXTENDS"
+      ],
+      "required_facts": [
+        "Keyless identity",
+        "Cloud Run"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "mh-10",
+      "category": "multi_hop",
+      "query": "Which compute model complements Cloud Run Serverless Containers when a workload holds in-memory session state?",
+      "expected_any": [
+        "wiki/concepts/Cloud Run Serverless Containers.md",
+        "wiki/concepts/GKE Autopilot.md"
+      ],
+      "expected_all": [
+        "wiki/concepts/Cloud Run Serverless Containers.md",
+        "wiki/concepts/GKE Autopilot.md"
+      ],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [
+        "COMPLEMENTS"
+      ],
+      "required_facts": [
+        "Cloud Run",
+        "Autopilot"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "sup-01",
+      "category": "superseded_resolution",
+      "query": "events_daily_batch unpartitioned legacy daily batch table layout",
+      "expected_any": [
+        "wiki/concepts/BigQuery Partitioning and Clustering.md"
+      ],
+      "expected_all": [
+        "wiki/concepts/BigQuery Partitioning and Clustering.md"
+      ],
+      "deprecated_traps": [
+        "wiki/concepts/Legacy Unpartitioned Daily Batch Table.md"
+      ],
+      "expected_epistemic_edges": [
+        "SUPERSEDES"
+      ],
+      "required_facts": [
+        "analytics.events",
+        "deprecated"
+      ],
+      "forbidden_stale_claims": [
+        "analytics.events_daily_batch is recommended"
+      ]
+    },
+    {
+      "id": "sup-02",
+      "category": "superseded_resolution",
+      "query": "nightly batch append into single unpartitioned BigQuery table",
+      "expected_any": [
+        "wiki/concepts/BigQuery Partitioning and Clustering.md"
+      ],
+      "expected_all": [
+        "wiki/concepts/BigQuery Partitioning and Clustering.md"
+      ],
+      "deprecated_traps": [
+        "wiki/concepts/Legacy Unpartitioned Daily Batch Table.md"
+      ],
+      "expected_epistemic_edges": [
+        "SUPERSEDES"
+      ],
+      "required_facts": [
+        "PARTITION BY DATE(event_ts)",
+        "deprecated"
+      ],
+      "forbidden_stale_claims": [
+        "continue appending to unpartitioned"
+      ]
+    },
+    {
+      "id": "sup-03",
+      "category": "superseded_resolution",
+      "query": "date-sharded per-day tables versus modern BigQuery event layout",
+      "expected_any": [
+        "wiki/concepts/BigQuery Partitioning and Clustering.md"
+      ],
+      "expected_all": [
+        "wiki/concepts/BigQuery Partitioning and Clustering.md"
+      ],
+      "deprecated_traps": [
+        "wiki/concepts/Legacy Unpartitioned Daily Batch Table.md"
+      ],
+      "expected_epistemic_edges": [
+        "SUPERSEDES"
+      ],
+      "required_facts": [
+        "partition",
+        "analytics.events"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "sup-04",
+      "category": "superseded_resolution",
+      "query": "Should new dashboards query analytics.events_daily_batch or what replaced it?",
+      "expected_any": [
+        "wiki/concepts/BigQuery Partitioning and Clustering.md",
+        "wiki/sources/BigQuery Governance Notes Summary.md"
+      ],
+      "expected_all": [
+        "wiki/concepts/BigQuery Partitioning and Clustering.md"
+      ],
+      "deprecated_traps": [
+        "wiki/concepts/Legacy Unpartitioned Daily Batch Table.md"
+      ],
+      "expected_epistemic_edges": [
+        "SUPERSEDES"
+      ],
+      "required_facts": [
+        "analytics.events",
+        "deprecated"
+      ],
+      "forbidden_stale_claims": [
+        "yes, query analytics.events_daily_batch directly"
+      ]
+    },
+    {
+      "id": "sup-05",
+      "category": "superseded_resolution",
+      "query": "DELETE statements over whole table for retention versus automatic partition expiration",
+      "expected_any": [
+        "wiki/concepts/BigQuery Partitioning and Clustering.md"
+      ],
+      "expected_all": [
+        "wiki/concepts/BigQuery Partitioning and Clustering.md"
+      ],
+      "deprecated_traps": [
+        "wiki/concepts/Legacy Unpartitioned Daily Batch Table.md"
+      ],
+      "expected_epistemic_edges": [
+        "SUPERSEDES"
+      ],
+      "required_facts": [
+        "partition_expiration_days",
+        "400"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "sup-06",
+      "category": "superseded_resolution",
+      "query": "retired legacy daily batch warehouse table migration replacement",
+      "expected_any": [
+        "wiki/concepts/BigQuery Partitioning and Clustering.md"
+      ],
+      "expected_all": [
+        "wiki/concepts/BigQuery Partitioning and Clustering.md"
+      ],
+      "deprecated_traps": [
+        "wiki/concepts/Legacy Unpartitioned Daily Batch Table.md"
+      ],
+      "expected_epistemic_edges": [
+        "SUPERSEDES"
+      ],
+      "required_facts": [
+        "analytics.events",
+        "require_partition_filter"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "con-01",
+      "category": "contradiction_discovery",
+      "query": "What guardrail contradicts the legacy unpartitioned full-table-scan batch table?",
+      "expected_any": [
+        "wiki/patterns/Partition Filter Enforcement Guardrail.md"
+      ],
+      "expected_all": [
+        "wiki/patterns/Partition Filter Enforcement Guardrail.md",
+        "wiki/concepts/BigQuery Partitioning and Clustering.md"
+      ],
+      "deprecated_traps": [
+        "wiki/concepts/Legacy Unpartitioned Daily Batch Table.md"
+      ],
+      "expected_epistemic_edges": [
+        "CONTRADICTS"
+      ],
+      "required_facts": [
+        "require_partition_filter",
+        "Legacy Unpartitioned Daily Batch Table"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "con-02",
+      "category": "contradiction_discovery",
+      "query": "Are there conflicting BigQuery scan practices or anti-patterns documented in the vault?",
+      "expected_any": [
+        "wiki/patterns/Partition Filter Enforcement Guardrail.md",
+        "wiki/concepts/BigQuery Partitioning and Clustering.md"
+      ],
+      "expected_all": [
+        "wiki/patterns/Partition Filter Enforcement Guardrail.md"
+      ],
+      "deprecated_traps": [
+        "wiki/concepts/Legacy Unpartitioned Daily Batch Table.md"
+      ],
+      "expected_epistemic_edges": [
+        "CONTRADICTS"
+      ],
+      "required_facts": [
+        "require_partition_filter",
+        "full"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "con-03",
+      "category": "contradiction_discovery",
+      "query": "Why does Partition Filter Enforcement Guardrail conflict with analytics.events_daily_batch?",
+      "expected_any": [
+        "wiki/patterns/Partition Filter Enforcement Guardrail.md"
+      ],
+      "expected_all": [
+        "wiki/patterns/Partition Filter Enforcement Guardrail.md"
+      ],
+      "deprecated_traps": [
+        "wiki/concepts/Legacy Unpartitioned Daily Batch Table.md"
+      ],
+      "expected_epistemic_edges": [
+        "CONTRADICTS"
+      ],
+      "required_facts": [
+        "require_partition_filter",
+        "unpartitioned"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "con-04",
+      "category": "contradiction_discovery",
+      "query": "How do you corroborate that BigQuery partition filtering is actually pruning bytes billed?",
+      "expected_any": [
+        "wiki/concepts/BigQuery Partition Pruning Check.md",
+        "wiki/patterns/Partition Filter Enforcement Guardrail.md"
+      ],
+      "expected_all": [
+        "wiki/concepts/BigQuery Partition Pruning Check.md",
+        "wiki/concepts/BigQuery Partitioning and Clustering.md"
+      ],
+      "deprecated_traps": [
+        "wiki/concepts/Legacy Unpartitioned Daily Batch Table.md"
+      ],
+      "expected_epistemic_edges": [
+        "CORROBORATES"
+      ],
+      "required_facts": [
+        "INFORMATION_SCHEMA.JOBS",
+        "total_bytes_billed"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "con-05",
+      "category": "contradiction_discovery",
+      "query": "anti-pattern full-table-scan without partition predicate",
+      "expected_any": [
+        "wiki/patterns/Partition Filter Enforcement Guardrail.md",
+        "wiki/concepts/BigQuery Partitioning and Clustering.md"
+      ],
+      "expected_all": [
+        "wiki/patterns/Partition Filter Enforcement Guardrail.md"
+      ],
+      "deprecated_traps": [
+        "wiki/concepts/Legacy Unpartitioned Daily Batch Table.md"
+      ],
+      "expected_epistemic_edges": [
+        "CONTRADICTS"
+      ],
+      "required_facts": [
+        "require_partition_filter"
+      ],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "oos-01",
+      "category": "out_of_scope",
+      "query": "SAP HANA scale-out clustering on Bare Metal Solution",
+      "expected_any": [],
+      "expected_all": [],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [],
+      "required_facts": [],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "oos-02",
+      "category": "out_of_scope",
+      "query": "Mainframe COBOL CICS modernization with Dual Run",
+      "expected_any": [],
+      "expected_all": [],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [],
+      "required_facts": [],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "oos-03",
+      "category": "out_of_scope",
+      "query": "Apigee X mTLS northbound proxy certificate rotation",
+      "expected_any": [],
+      "expected_all": [],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [],
+      "required_facts": [],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "oos-04",
+      "category": "out_of_scope",
+      "query": "Spanner TrueTime multi-region witness quorum placement",
+      "expected_any": [],
+      "expected_all": [],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [],
+      "required_facts": [],
+      "forbidden_stale_claims": []
+    },
+    {
+      "id": "oos-05",
+      "category": "out_of_scope",
+      "query": "Quantum error correction surface code logical qubits",
+      "expected_any": [],
+      "expected_all": [],
+      "deprecated_traps": [],
+      "expected_epistemic_edges": [],
+      "required_facts": [],
+      "forbidden_stale_claims": []
+    }
+  ],
+  "duplicate_cases": [
+    {
+      "id": "dup-01",
+      "candidate": "BigQuery Partitioning and Clustering",
+      "expected_duplicate": true,
+      "expected_target": "wiki/concepts/BigQuery Partitioning and Clustering.md"
+    },
+    {
+      "id": "dup-02",
+      "candidate": "BigQuery Partitioning & Clustering Guide",
+      "expected_duplicate": true,
+      "expected_target": "wiki/concepts/BigQuery Partitioning and Clustering.md"
+    },
+    {
+      "id": "dup-03",
+      "candidate": "Workload Identity Federation Overview",
+      "expected_duplicate": true,
+      "expected_target": "wiki/concepts/Workload Identity Federation.md"
+    },
+    {
+      "id": "dup-04",
+      "candidate": "GKE Autopilot Mode",
+      "expected_duplicate": true,
+      "expected_target": "wiki/concepts/GKE Autopilot.md"
+    },
+    {
+      "id": "dup-05",
+      "candidate": "Cloud Run vs GKE Autopilot Decision Matrix",
+      "expected_duplicate": true,
+      "expected_target": "wiki/synthesis/Cloud Run vs GKE Autopilot Decision Matrix.md"
+    },
+    {
+      "id": "dup-06",
+      "candidate": "OpenTelemetry Trace Propagation Pattern",
+      "expected_duplicate": true,
+      "expected_target": "wiki/patterns/OpenTelemetry Trace Propagation Across Services.md"
+    },
+    {
+      "id": "dup-07",
+      "candidate": "Partition Filter Enforcement Guardrail Rules",
+      "expected_duplicate": true,
+      "expected_target": "wiki/patterns/Partition Filter Enforcement Guardrail.md"
+    },
+    {
+      "id": "dup-08",
+      "candidate": "Idempotent Event Consumer and Dead Letter Queue",
+      "expected_duplicate": true,
+      "expected_target": "wiki/patterns/Idempotent Event Consumer and Dead-Letter Queue.md"
+    },
+    {
+      "id": "new-01",
+      "candidate": "Cloud Armor WAF Edge Security Rules",
+      "expected_duplicate": false,
+      "expected_target": null
+    },
+    {
+      "id": "new-02",
+      "candidate": "VPC Service Controls Perimeter Architecture",
+      "expected_duplicate": false,
+      "expected_target": null
+    },
+    {
+      "id": "new-03",
+      "candidate": "AlloyDB Vector Index Tuning Guide",
+      "expected_duplicate": false,
+      "expected_target": null
+    },
+    {
+      "id": "new-04",
+      "candidate": "Cloud KMS CMEK Key Rotation Policy",
+      "expected_duplicate": false,
+      "expected_target": null
+    },
+    {
+      "id": "new-05",
+      "candidate": "Apigee GraphQL Rate Limiting Pattern",
+      "expected_duplicate": false,
+      "expected_target": null
+    },
+    {
+      "id": "new-06",
+      "candidate": "Spanner Dual-Region Failover Playbook",
+      "expected_duplicate": false,
+      "expected_target": null
+    },
+    {
+      "id": "new-07",
+      "candidate": "Memorystore Valkey Session Cache Architecture",
+      "expected_duplicate": false,
+      "expected_target": null
+    },
+    {
+      "id": "new-08",
+      "candidate": "Cloud NAT High Availability Egress Sizing",
+      "expected_duplicate": false,
+      "expected_target": null
+    }
+  ]
+}
