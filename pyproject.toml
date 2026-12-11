@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "knowledge-compiler"
-version = "1.4.2"
+version = "1.4.3"
 description = "Give AI coding agents persistent, local memory across sessions: compile decks, PDFs, docs, and chats into an OKF v0.3 Markdown wiki and 3D WebGL graph."
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -54,6 +54,7 @@ vault-extract = "scripts.extract_source:main"
 vault-lint = "scripts.vault_lint:main"
 vault-correct = "scripts.vault_correct:main"
 vault-query = "scripts.vault_query:main"
+vault-eval = "scripts.vault_eval:main"
 vault-sync-patterns = "scripts.sync_patterns:main"
 vault-sanitize-check = "scripts.sanitize_check:main"
 vault-analyze-trace = "scripts.analyze_trace:main"

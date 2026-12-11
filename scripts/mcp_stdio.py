@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
 SERVER_NAME = "knowledge-compiler"
-SERVER_VERSION = "1.4.2"
+SERVER_VERSION = "1.4.3"
 INDEX_RESOURCE_URI = "okf://vault/index.md"
 MAX_NOTE_BYTES = 1_048_576
 _ALLOWED_ROOT_FILES = frozenset({"index.md", "log.md", "purpose.md", "README.md"})
@@ -202,6 +202,13 @@ class LocalStdioMcpServer:
                             "description": "Include raw/ sources in search (default false).",
                             "default": False,
                         },
+                        "expand_hops": {
+                            "type": "integer",
+                            "description": "Expand top BM25 hits across 1-hop typed OKF epistemic edges (0=off [default], 1=1-hop graph expansion).",
+                            "minimum": 0,
+                            "maximum": 1,
+                            "default": 0,
+                        },
                     },
                 },
             },
@@ -325,18 +332,25 @@ class LocalStdioMcpServer:
                 raise ValueError("'query' must be a non-empty string")
             limit = max(1, min(25, int(args.get("limit", 8))))
             include_raw = bool(args.get("include_raw", False))
+            expand_hops = max(0, min(1, int(args.get("expand_hops", 0))))
             if not self.vault_root.is_dir():
                 return _tool_result({"query": query, "total_results": 0, "results": []})
             res = search_vault(
-                self.vault_root, query, limit=limit, include_raw=include_raw
+                self.vault_root,
+                query,
+                limit=limit,
+                include_raw=include_raw,
+                expand_hops=expand_hops,
             )
-            return _tool_result(
-                {
-                    "query": query,
-                    "total_results": int(res.get("total_results", 0)),
-                    "results": res.get("results", []),
-                }
-            )
+            payload_out: dict[str, Any] = {
+                "query": query,
+                "total_results": int(res.get("total_results", 0)),
+                "results": res.get("results", []),
+            }
+            if expand_hops > 0:
+                payload_out["expand_hops"] = expand_hops
+                payload_out["epistemic_alerts"] = res.get("epistemic_alerts", [])
+            return _tool_result(payload_out)
 
         if name == "kc_read_note":
             rel_path = str(args.get("path") or "").strip()

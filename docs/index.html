@@ -650,13 +650,14 @@ limitations under the License.
       <a class="brand" href="#top">
         <img src="assets/logo.svg" alt="Knowledge Compiler logo" />
         <span>Knowledge Compiler</span>
-        <span class="version-tag">v1.4.2</span>
+        <span class="version-tag">v1.4.3</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
         <a href="#live-demo">Live Demo</a>
         <a href="#okf-interoperability">OKF v0.3</a>
         <a href="#quick-start">Quick Start</a>
         <a href="#skills-cli">Skills &amp; CLI</a>
+        <a href="#benchmarks">Benchmarks</a>
         <a href="#optional-mcp">Optional MCP</a>
         <a href="#offline-proof">Offline Proof</a>
       </nav>
@@ -879,10 +880,16 @@ cd deploy/cloudrun-mcp/terraform &amp;&amp; terraform apply</code></pre>
                 <td>Compiles newly established entities, architectural decisions, and bug fixes from your chat trajectory into OKF notes.</td>
               </tr>
               <tr>
-                <td>In-Memory BM25 Search</td>
+                <td>In-Memory BM25 &amp; Graph Search</td>
                 <td><code>/vault-query</code></td>
                 <td><code>vault-query</code></td>
-                <td>Multi-field Okapi BM25 ranking with duplicate detection (<code>--check-duplicate</code>) and zero index files on disk.</td>
+                <td>Multi-field Okapi BM25 ranking with opt-in 1-hop typed epistemic graph expansion (<code>--expand-hops 1</code>), duplicate detection (<code>--check-duplicate</code>), and zero index files on disk.</td>
+              </tr>
+              <tr>
+                <td>Graph Benchmarks</td>
+                <td><em>CLI / CI</em></td>
+                <td><code>vault-eval</code></td>
+                <td>Reproducible 4-arm retrieval &amp; epistemic ablation, duplicate F1, <code>100</code>/<code>500</code>-node scale stress (<code>make eval</code>), and opt-in <code>--llm-eval</code>.</td>
               </tr>
               <tr>
                 <td>Strict OKF Linting</td>
@@ -913,6 +920,80 @@ cd deploy/cloudrun-mcp/terraform &amp;&amp; terraform apply</code></pre>
                 <td><code>/wikiskill</code></td>
                 <td><code>vault-wikiskill-eval</code></td>
                 <td>Clusters redacted local tool-error traces and gates <code>SKILL.md</code> patches with deterministic offline Asymmetric Rollback evaluation.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="benchmarks">
+      <div class="container">
+        <div class="section-head">
+          <h2>Reproducible Graph Benchmarks (<code>make eval</code>)</h2>
+          <p>
+            Clean-room 4-arm ablation over <code>examples/starter-vault/</code> (36 retrieval queries, 16 duplicate checks, 100/500-node synthetic scale stress, plus opt-in live <code>gemini-3.8-flash</code> end-to-end QA). <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/main/docs/benchmarks.md" target="_blank" rel="noopener">Full methodology &amp; tables &#8599;</a>
+          </p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Arm</th>
+                <th>Recall@1</th>
+                <th>MRR</th>
+                <th>Multi-Hop@5</th>
+                <th>Deprecation Win</th>
+                <th>Epistemic Discovery</th>
+                <th>Live QA Fact Recall</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>closed_book</code> (no vault)</td>
+                <td>&mdash;</td>
+                <td>&mdash;</td>
+                <td>&mdash;</td>
+                <td>&mdash;</td>
+                <td>&mdash;</td>
+                <td>0.0%</td>
+              </tr>
+              <tr>
+                <td><code>raw-only-bm25</code> (<code>raw/</code>)</td>
+                <td>&mdash;</td>
+                <td>&mdash;</td>
+                <td>&mdash;</td>
+                <td>&mdash;</td>
+                <td>&mdash;</td>
+                <td>54.3%</td>
+              </tr>
+              <tr>
+                <td><code>flat-markdown-bm25</code> (<code>wiki/</code>)</td>
+                <td>61.3%</td>
+                <td>0.780</td>
+                <td>70.0%</td>
+                <td>60.0%</td>
+                <td>0.0%</td>
+                <td>&mdash;</td>
+              </tr>
+              <tr>
+                <td><code>kc-bm25</code> (<code>vault-query</code>)</td>
+                <td>90.3%</td>
+                <td>0.944</td>
+                <td>100.0%</td>
+                <td>93.3%</td>
+                <td>0.0%</td>
+                <td><strong>82.8%</strong> (100% cites)</td>
+              </tr>
+              <tr>
+                <td><code>kc-graph-hybrid</code> (<code>--expand-hops 1</code>)</td>
+                <td><strong>96.8%</strong></td>
+                <td><strong>0.984</strong></td>
+                <td><strong>100.0%</strong></td>
+                <td><strong>100.0%</strong></td>
+                <td><strong>100.0%</strong></td>
+                <td><strong>82.8%</strong> (100% cites)</td>
               </tr>
             </tbody>
           </table>
@@ -1014,7 +1095,7 @@ cd deploy/cloudrun-mcp/terraform &amp;&amp; terraform apply</code></pre>
       <div class="footer-inner">
         <div class="footer-links">
           <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler" target="_blank" rel="noopener">GitHub Repository</a>
-          <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/releases" target="_blank" rel="noopener">Releases (v1.4.2)</a>
+          <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/releases" target="_blank" rel="noopener">Releases (v1.4.3)</a>
           <a href="https://github.com/open-knowledge-format/open-knowledge-format" target="_blank" rel="noopener">OKF v0.3 Spec</a>
           <a href="https://okf.md/tools/#knowledge-compiler" target="_blank" rel="noopener">okf.md Listing</a>
           <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/main/STABILITY.md" target="_blank" rel="noopener">Stability</a>
