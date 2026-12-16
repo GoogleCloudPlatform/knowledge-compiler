@@ -109,8 +109,12 @@ If the query produces non-trivial cross-cutting analysis, customer comparisons, 
    ```
    Omit `verified:` on agent-authored notes until explicit human review (`vault-lint --approve-human <note>`).
 3. Add the new synthesis note into `${OBSIDIAN_VAULT_PATH:-~/ObsidianVault}/index.md` under `## 📑 Synthesis & Research Analyses`.
-4. Append an entry to `${OBSIDIAN_VAULT_PATH:-~/ObsidianVault}/log.md`:
-   `## [YYYY-MM-DD] query | <Topic Name>`
+4. Prepend a newest-first entry to `${OBSIDIAN_VAULT_PATH:-~/ObsidianVault}/log.md` under today's `## YYYY-MM-DD` heading (reusing today's heading if already at the top, with no YAML frontmatter per OKF v0.3 §9):
+   ```markdown
+   ## YYYY-MM-DD
+
+   - **query** | <Topic Name>: <Brief summary of compiled synthesis note>
+   ```
 
 ---
 

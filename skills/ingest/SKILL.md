@@ -89,8 +89,12 @@ Consume the structured blueprint from Pass 1 to execute the changes:
    - **CLI Terminal Visual Invariant**: In Antigravity CLI terminal output, always provide a clean ASCII/Unicode text box diagram for immediate terminal readability alongside references to the Mermaid diagrams.
 3. **Master Index & Audit Log**:
    - Add new notes with concise one-line summaries into `index.md`.
-   - Prepend a chronological audit log entry to `log.md` in the format:
-     `## [YYYY-MM-DD] ingest | <Source Title>`
+   - Prepend a newest-first audit log entry to `log.md` under today's `## YYYY-MM-DD` heading (reusing today's heading if it already exists at the top, with no YAML frontmatter per OKF v0.3 §9):
+     ```markdown
+     ## YYYY-MM-DD
+
+     - **ingest** | <Source Title>: <Brief summary of compiled notes and links>
+     ```
 
 ### 4. Integrity Validation
 Run the vault linter to guarantee 100% OKF compliance and zero broken links:

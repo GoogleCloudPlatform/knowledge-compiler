@@ -10,7 +10,7 @@ When an ingest operation is triggered (via `/ingest`, `/ingest raw`, or `/ingest
 flowchart TD
     A["Step 0: Extract & SHA-256 Cache Check<br>(extract_source.py -> raw/<Title>.md + raw/assets/)"] --> B["Pass 1: Structured Analysis<br>(Read, visual inspect, consult purpose.md & index.md,<br>map entities, concepts, contradictions, wikilinks)"]
     B --> C["Pass 2: Compilation & Cross-Pollination<br>(Create wiki/sources/<Title>.md, update wiki/entities/ & wiki/concepts/)"]
-    C --> D["Index & Audit Log<br>(Update index.md & append log.md)"]
+    C --> D["Index & Audit Log<br>(Update index.md & prepend log.md)"]
     D --> E["Graph Health & 4-Signal Lint<br>(Run vault_lint.py: 0 broken links, 100% OKF)"]
 ```
 
@@ -36,8 +36,8 @@ flowchart TD
 
 ### 4. Step 3: Update Master Index & Log
 - Update `index.md` with new entries and concise one-line summaries.
-- Prepend chronological audit entry to `log.md` with format:
-  `## [YYYY-MM-DD] ingest | <Source Title>`
+- Prepend a newest-first audit entry to `log.md` under today's `## YYYY-MM-DD` heading (reusing today's heading if already at the top, with no YAML frontmatter per OKF v0.3 §9):
+  `- **ingest** | <Source Title>: <Brief summary of compiled notes>`
 
 ### 5. Step 4: Run Vault Integrity & Graph Linter
 - Execute the graph integrity linter:

@@ -41,7 +41,7 @@ This skill performs automated graph validation, OKF v0.3/v0.2 frontmatter schema
 │                                │                                            │
 │                                ▼                                            │
 │  [Step 4: Audit Trail Logging]                                              │
-│  Append audit summary to ObsidianVault/log.md                               │
+│  Prepend audit summary to ObsidianVault/log.md                              │
 │                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -104,15 +104,12 @@ The linter verifies critical health metrics and computes graph structural insigh
 - **Orphan & Wanted Pages Resolution**: Add reciprocal connections in corresponding concept or source summaries, or create high-priority notes listed in `wanted_pages`.
 - **Cross-Synthesis Creation**: When recommended by the 4-signal engine, suggest or create `wiki/synthesis/` notes bridging high-affinity topics.
 
-### 4. Append Audit Entry to `log.md`
-Prepend a lint audit entry to `${OBSIDIAN_VAULT_PATH:-$HOME/ObsidianVault}/log.md`:
+### 4. Prepend Audit Entry to `log.md`
+Prepend a newest-first lint audit entry to `${OBSIDIAN_VAULT_PATH:-$HOME/ObsidianVault}/log.md` under today's `## YYYY-MM-DD` heading (reusing today's heading if already at the top, with no YAML frontmatter per OKF v0.3 §9):
 ```markdown
-## [YYYY-MM-DD] lint | Vault Health & 4-Signal Graph Audit
-- Scanned N notes across wiki/, raw/, and index.md.
-- Graph connections: N resolved links, 0 broken links.
-- OKF compliance: 100%.
-- Bridge Hubs identified: <list of key hubs>.
-- Remediations: <list of auto-repaired links or index entries>.
+## YYYY-MM-DD
+
+- **lint** | Vault Health & 4-Signal Graph Audit: Scanned N notes across `wiki/`, `raw/`, and `index.md`; N resolved links, 0 broken links, 100% OKF compliance; Bridge Hubs: `<list of key hubs>`; Remediations: `<list of auto-repaired links or index entries>`.
 ```
 
 ---

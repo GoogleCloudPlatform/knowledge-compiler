@@ -30,7 +30,7 @@ This skill enables Antigravity agents to retrospectively analyze the current con
 │    └── Audit generalizable cloud/FinOps/A2UI invariants for `/vault-share`│
 │                                                                        │
 │ 5. Master Index, Graph Lint & Git Sync                                 │
-│    ├── Update `index.md`, append `log.md`, and run `vault_lint.py`     │
+│    ├── Update `index.md`, prepend `log.md`, and run `vault_lint.py`    │
 │    └── Commit & sync updates to the local vault repository             │
 └────────────────────────────────────────────────────────────────────────┘
 ```
@@ -98,7 +98,7 @@ For each identified node:
 Whenever a `/learn` rule (`rules/*.md`, project `GEMINI.md`, or `SKILL.md`) was created or updated during the session—or when a reusable technical invariant is crystallized:
 1. **Local Vault Sync (`ObsidianVault`)**:
    - Synchronize the updated rule into `wiki/entities/Gemini CLI Environment & Customizations.md` and enrich the corresponding `wiki/concepts/` or `wiki/patterns/` dossier.
-   - Append a structured `## [YYYY-MM-DD] learn | <Summary>` entry to `log.md`.
+   - Prepend a structured `- **learn** | <Summary>` bullet under today's newest-first `## YYYY-MM-DD` heading in `log.md` (reusing today's heading if already at the top, with no YAML frontmatter per OKF v0.3 §9).
 2. **Companion Plane 2 Shareability Check (`shared-okf-patterns`)**:
    - Evaluate whether the learned invariant is **Generalizable Enterprise Engineering IP** vs. **Personal / Organization-Specific Preference**:
      - **Promote to `shared-okf-patterns` (`/vault-share`)**: GCP service constraints, FinOps/CUR SQL & C2C pricing invariants (`EBSOptimized` `OS='NA'` filtering, bottom-up `vCPU+RAM` calculator rates, `$0.046/vCPU-hr` Windows PAYG separation, Two-Step Zero-Discount TCO Bridge), A2A v1.0 / A2UI v0.8 webhook contracts (`X-A2A-Extensions`, `task.artifacts` packaging), Google Slides/Sheets API schema rules, and MCP `stdio` lifecycle guards.
@@ -112,14 +112,11 @@ Whenever a `/learn` rule (`rules/*.md`, project `GEMINI.md`, or `SKILL.md`) was 
 
 ### Step 6: Update Master Index & Audit Log
 1. Add new entries into `index.md` under the appropriate header (`## 🔬 Core Concepts & Frameworks`, `## 🏢 Entity Dossiers`, `## 🛠️ Tooling, Frameworks & Infrastructure`, or `## 📑 Synthesis & Research Analyses`).
-2. Prepend a structured audit entry to `log.md`:
+2. Prepend a structured audit entry to `log.md` under today's newest-first `## YYYY-MM-DD` heading (reusing today's heading if already at the top, with no YAML frontmatter per OKF v0.3 §9):
    ```markdown
-   ## [YYYY-MM-DD] sync | Session Distillation: <Topic / Milestone>
-   - **Action**: Retrospectively compiled session decisions, entities, and architectures into the vault.
-   - **Key Artifacts Created / Updated**:
-     - Concept Note: `[[wiki/concepts/<Concept>]]`
-     - Entity Note: `[[wiki/entities/<Entity>]]`
-     - Master Index: `[[index.md]]`
+   ## YYYY-MM-DD
+
+   - **sync** | Session Distillation: <Topic / Milestone> — Retrospectively compiled session decisions, entities, and architectures (`[[wiki/concepts/<Concept>]]`, `[[wiki/entities/<Entity>]]`, `[[index.md]]`).
    ```
 
 ### Step 7: Verify Graph Integrity

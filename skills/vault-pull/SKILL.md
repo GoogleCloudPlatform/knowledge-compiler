@@ -44,7 +44,7 @@ The pull engine guarantees:
 │                                │                                            │
 │                                ▼                                            │
 │  [Step 4: Audit Trail]                                                      │
-│  Update local `index.md` catalog and append sync entry to `log.md`          │
+│  Update local `index.md` catalog and prepend sync entry to `log.md`         │
 │                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```

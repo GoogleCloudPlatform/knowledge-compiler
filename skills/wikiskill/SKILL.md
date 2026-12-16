@@ -106,8 +106,12 @@ This skill implements the Google Research **WikiSkill** framework (Tang et al., 
 
 ### Step 5: Update Master Index & Vault Log
 1. Add new pattern notes to `${OBSIDIAN_VAULT_PATH:-~/ObsidianVault}/index.md`.
-2. Append entry to `${OBSIDIAN_VAULT_PATH:-~/ObsidianVault}/log.md`:
-   `## [YYYY-MM-DD] evolve | <Target Skill Name>`
+2. Prepend a newest-first entry to `${OBSIDIAN_VAULT_PATH:-~/ObsidianVault}/log.md` under today's `## YYYY-MM-DD` heading (reusing today's heading if already at the top, with no YAML frontmatter per OKF v0.3 §9):
+   ```markdown
+   ## YYYY-MM-DD
+
+   - **evolve** | <Target Skill Name>: <Accepted/Rejected summary and metric delta>
+   ```
 
 ---
 
