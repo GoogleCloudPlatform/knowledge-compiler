@@ -840,6 +840,141 @@ class TestOKFConformanceAndYAMLParity(unittest.TestCase):
         self.assertTrue(res_comp["valid"], res_comp["errors"])
         self.assertTrue(any("2 fenced blocks" in w for w in res_comp["warnings"]))
 
+    def test_prepend_log_entry_newest_first_and_edge_cases(self):
+        """Verify okf.prepend_log_entry maintains OKF v0.3 §9 newest-first order across edge cases."""
+        # 1. Newer date prepended above older v0.3 and legacy v0.2 headings
+        v03_old = "# Vault Activity Log\n\nIntro.\n\n## 2026-01-01\n- **init** | Created.\n"
+        out1 = okf.prepend_log_entry(v03_old, ["- **share** | [[Retry Pattern]]"], day_str="2026-12-16")
+        self.assertLess(out1.index("## 2026-12-16"), out1.index("## 2026-01-01"))
+        self.assertLess(out1.index("Intro."), out1.index("## 2026-12-16"))
+        self.assertNotIn("## [2026-12-16]", out1)
+
+        v02_old = "# Operations Log\n\n## [2026-01-01] init | Initialized\n- Created.\n"
+        out2 = okf.prepend_log_entry(v02_old, ["- **share** | [[Retry Pattern]]"], day_str="2026-12-16")
+        self.assertLess(out2.index("## 2026-12-16"), out2.index("## [2026-01-01]"))
+
+        # 2. Reuse existing same-day heading (including trailing whitespace & blank line before bullets)
+        same_day_ws = "# Audit Log\n\n## 2026-12-16   \n\n- **init** | First.\n\n## 2026-01-01\n- **init** | Older.\n"
+        out3 = okf.prepend_log_entry(same_day_ws, ["- **pull** | Second."], day_str="2026-12-16")
+        self.assertEqual(out3.count("## 2026-12-16"), 1)
+        self.assertIn("## 2026-12-16   \n\n- **pull** | Second.\n- **init** | First.", out3)
+
+        # 3. Same-day legacy bracketed heading gets new v0.3 section inserted above it
+        same_day_leg = "# Log\n\n## [2026-12-16] init | Today\n- Legacy.\n"
+        out4 = okf.prepend_log_entry(same_day_leg, ["- **share** | New."], day_str="2026-12-16")
+        self.assertLess(out4.index("## 2026-12-16\n"), out4.index("## [2026-12-16]"))
+
+        # 4. Chronological placement across future, today, backfill, and older dates
+        multi = "# Log\n\n## 2026-12-20\n- Future.\n\n## 2026-01-01\n- Old.\n"
+        multi = okf.prepend_log_entry(multi, ["- Mid."], day_str="2026-06-15")
+        multi = okf.prepend_log_entry(multi, ["- Late."], day_str="2026-12-16")
+        multi = okf.prepend_log_entry(multi, ["- Mid2."], day_str="2026-06-15")
+        self.assertEqual(multi.count("## 2026-06-15"), 1)
+        self.assertTrue(
+            multi.index("## 2026-12-20")
+            < multi.index("## 2026-12-16")
+            < multi.index("## 2026-06-15")
+            < multi.index("## 2026-01-01")
+        )
+
+        # 5. CommonMark fenced code blocks (4-backtick outer fence containing 3-backtick fence + tilde fence)
+        fenced = (
+            "# Log\n\n"
+            "````markdown\n"
+            "```\n"
+            "## 2099-01-01\n"
+            "```\n"
+            "````\n\n"
+            "~~~~markdown\n"
+            "## 2099-02-02\n"
+            "~~~~\n\n"
+            "## 2026-01-01\n"
+            "- Old.\n"
+        )
+        out5 = okf.prepend_log_entry(fenced, ["- Real."], day_str="2026-12-16")
+        self.assertGreater(out5.index("## 2026-12-16"), out5.index("~~~~\n"))
+        self.assertLess(out5.index("## 2026-12-16"), out5.index("## 2026-01-01"))
+
+        # 6. Legacy YAML frontmatter, UTF-8 BOM, CRLF line endings, and embedded newline normalization
+        bom_crlf = "\ufeff---\r\ntitle: Legacy Log\r\n---\r\n\r\n# Log\r\n\r\n## 2026-01-01\r\n- Old.\r\n"
+        out6 = okf.prepend_log_entry(bom_crlf, ["- Line 1\n  - Line 2"], day_str="2026-12-16")
+        self.assertTrue(out6.startswith("\ufeff---\r\ntitle: Legacy Log\r\n---\r\n"))
+        self.assertNotIn("\n", out6.replace("\r\n", ""))
+        self.assertIn("## 2026-12-16\r\n- Line 1\r\n  - Line 2\r\n\r\n## 2026-01-01", out6)
+
+        # 7. Empty / header-only / non-date H2 / empty-entry no-op / invalid date
+        out_empty = okf.prepend_log_entry("", ["- **init** | Fresh."], day_str="2026-12-16")
+        self.assertIn("# Vault Activity Log\n\n", out_empty)
+        self.assertIn("## 2026-12-16\n- **init** | Fresh.\n", out_empty)
+
+        out_hdr = okf.prepend_log_entry("# Mock Log\r\n", ["- Entry."], day_str="2026-12-16")
+        self.assertIn("\r\n\r\n## 2026-12-16\r\n- Entry.\r\n", out_hdr)
+
+        out_nondate = okf.prepend_log_entry("# Log\n\n## Notes\n- Keep.\n", ["- Entry."], day_str="2026-12-16")
+        self.assertLess(out_nondate.index("## 2026-12-16"), out_nondate.index("## Notes"))
+
+        self.assertEqual(okf.prepend_log_entry(v03_old, [], day_str="2026-12-16"), v03_old)
+        with self.assertRaises(ValueError):
+            okf.prepend_log_entry(v03_old, ["- Bad."], day_str="not-a-date")
+
+    def test_bump_generated_at_and_is_v03_vault(self):
+        """Verify okf.bump_generated_at_in_yaml (block, inline, missing, null) and okf.is_v03_vault."""
+        import tempfile
+
+        ts = "2026-12-16T17:15:00Z"
+
+        # 1. Block mapping preserves `by` and updates `at` in place
+        blk = 'title: "Demo"\ngenerated:\n  by: "knowledge-compiler/1.4.3"\n  at: "2026-11-18T00:00:00Z"\n'
+        out_blk = okf.bump_generated_at_in_yaml(
+            blk, {"by": "knowledge-compiler/1.4.3", "at": "2026-11-18T00:00:00Z"}, ts, "\n"
+        )
+        fm_blk = okf.parse_frontmatter(out_blk, strict=True)
+        self.assertEqual(fm_blk["generated"]["by"], "knowledge-compiler/1.4.3")
+        self.assertEqual(fm_blk["generated"]["at"], ts)
+
+        # 2. Inline flow mapping preserves extra keys
+        inline = 'title: "Demo"\ngenerated: { by: "knowledge-compiler/1.4.3", at: "2026-11-18T00:00:00Z" }\n'
+        out_in = okf.bump_generated_at_in_yaml(
+            inline, {"by": "knowledge-compiler/1.4.3", "at": "2026-11-18T00:00:00Z"}, ts, "\n"
+        )
+        fm_in = okf.parse_frontmatter(out_in, strict=True)
+        self.assertEqual(fm_in["generated"]["by"], "knowledge-compiler/1.4.3")
+        self.assertEqual(fm_in["generated"]["at"], ts)
+
+        # 3. Missing `generated:` and `generated: null` both produce valid YAML
+        out_miss = okf.bump_generated_at_in_yaml('title: "Demo"', None, ts, "\n")
+        fm_miss = okf.parse_frontmatter(out_miss, strict=True)
+        self.assertEqual(fm_miss["generated"]["by"], "process:vault-correct")
+        self.assertEqual(fm_miss["generated"]["at"], ts)
+
+        out_null = okf.bump_generated_at_in_yaml('title: "Demo"\ngenerated: null\n', None, ts, "\n")
+        fm_null = okf.parse_frontmatter(out_null, strict=True)
+        self.assertEqual(fm_null["generated"]["by"], "process:vault-correct")
+        self.assertEqual(fm_null["generated"]["at"], ts)
+
+        # 4. is_v03_vault detection across index.md, log.md, fenced headings, and legacy v0.2
+        with tempfile.TemporaryDirectory(prefix="kc_v03_detect_") as td:
+            root = Path(td)
+            v03_idx = root / "v03_idx"
+            v03_idx.mkdir()
+            (v03_idx / "index.md").write_text('---\nokf_version: "0.3"\n---\n# Index\n', encoding="utf-8")
+            self.assertTrue(okf.is_v03_vault(v03_idx))
+
+            v02_only = root / "v02_only"
+            v02_only.mkdir()
+            (v02_only / "index.md").write_text("# Index\n", encoding="utf-8")
+            (v02_only / "log.md").write_text(
+                "# Log\n\n```markdown\n## 2026-12-16\n```\n\n## [2026-10-01] init\n- Init.\n",
+                encoding="utf-8",
+            )
+            self.assertFalse(okf.is_v03_vault(v02_only))
+
+            v03_log = root / "v03_log"
+            v03_log.mkdir()
+            (v03_log / "index.md").write_text("# Index\n", encoding="utf-8")
+            (v03_log / "log.md").write_text("# Log\n\n## 2026-11-18\n- Init.\n", encoding="utf-8")
+            self.assertTrue(okf.is_v03_vault(v03_log))
+
 
 if __name__ == "__main__":
     unittest.main()

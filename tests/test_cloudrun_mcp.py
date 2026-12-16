@@ -1269,6 +1269,41 @@ class TestV142McpAppsWriteCaptureAndCompiler(unittest.TestCase):
         self.assertEqual(lint_sc["missing_from_index_count"], 0)
         self.assertEqual(lint_sc["orphan_notes_count"], 0)
 
+        # Verify multi-day log ordering stays newest-first when tenant log.md starts on an older date
+        log_path = self._tmp / "tenants" / "alpha" / "log.md"
+        log_path.write_text(
+            "# Vault Activity Log\n\n## 2026-01-01\n- **init** | Created.\n",
+            encoding="utf-8",
+        )
+        second_md = fresh_md.replace("Zero Trust Mesh Rollout", "Regional Failover Runbook")
+        wr2 = self._app.handle_jsonrpc(
+            self._alpha,
+            {
+                "jsonrpc": "2.0",
+                "id": 13,
+                "method": "tools/call",
+                "params": {
+                    "name": "kc_write_note",
+                    "arguments": {
+                        "path": "wiki/concepts/Regional Failover Runbook.md",
+                        "content": second_md,
+                        "expected_generation": "0",
+                        "force_create": True,
+                    },
+                },
+            },
+        )
+        assert wr2 is not None
+        self.assertEqual(wr2["result"]["structuredContent"]["status"], "written")
+        updated_log = log_path.read_text(encoding="utf-8")
+        self.assertLess(updated_log.index("Regional Failover Runbook"), updated_log.index("## 2026-01-01"))
+        import contextlib
+        import io
+        from scripts import vault_lint as _vl
+        with contextlib.redirect_stdout(io.StringIO()):
+            strict_rep = _vl.run_vault_lint(self._tmp / "tenants" / "alpha", strict=True, as_json=False)
+        self.assertEqual(strict_rep["workspace_profile_warnings"], [])
+
     def test_capture_raw_create_only_provenance_and_uri_validation(self) -> None:
         # Reject non-https source_uri
         bad_uri = self._app.handle_jsonrpc(

@@ -44,7 +44,10 @@ _SCRIPT_DIR = Path(__file__).resolve().parent
 if str(_SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPT_DIR))
 
-import okf  # noqa: E402
+try:
+    import okf  # type: ignore[import-not-found]  # noqa: E402
+except ImportError:  # pragma: no cover
+    from . import okf  # type: ignore[import-not-found]  # noqa: E402
 
 SUPPORTED_OKF_VERSION = okf.SUPPORTED_OKF_VERSION
 UPSTREAM_OKF_REPO_URL = "https://github.com/open-knowledge-format/open-knowledge-format"
@@ -1009,6 +1012,7 @@ def _resolve_dep_path(
     if not text or text.startswith(("http://", "https://", "mailto:")):
         return None
 
+    text = urllib.parse.unquote(text)
     candidates = [text]
     if not text.startswith("/"):
         joined = os.path.normpath(str(Path(src_rel).parent / text)).replace("\\", "/")
@@ -1070,7 +1074,18 @@ def _detect_stale_syntheses(
             dep_fm = (graph.get(dep_rel) or {}).get("frontmatter")
             if not isinstance(dep_fm, dict):
                 continue
-            dep_upd = _extract_iso_date(dep_fm.get("updated"))
+            dep_gen = dep_fm.get("generated")
+            dep_dates = [
+                d
+                for d in (
+                    _extract_iso_date(dep_fm.get("updated")),
+                    _extract_iso_date(
+                        dep_gen.get("at") if isinstance(dep_gen, dict) else None
+                    ),
+                )
+                if d
+            ]
+            dep_upd = max(dep_dates) if dep_dates else None
             if dep_upd and dep_upd > synth_date:
                 newer_deps[dep_rel] = dep_upd
 
@@ -1707,7 +1722,7 @@ def apply_dedup_manifest(vault_root: Path, manifest_path: Path | str) -> dict[st
         }
 
     applied: list[dict[str, Any]] = []
-    log_entries: list[str] = []
+    dedup_log_items: list[tuple[str, str, str, str, int]] = []
     today_iso = datetime.date.today().isoformat()
 
     for prop, keep_resolved, merge_resolved in verified_ops:
@@ -1787,29 +1802,53 @@ def apply_dedup_manifest(vault_root: Path, manifest_path: Path | str) -> dict[st
                 "rewritten_files": rewritten_files,
             }
         )
-        log_entries.append(
-            f"## [{today_iso}] dedup | Merged [[{merge_resolved.stem}]] into [[{keep_resolved.stem}]]\n"
-            f"- Removed `{merge_rel}` into `{keep_rel}` and updated {len(rewritten_files)} referencing file(s).\n"
+        dedup_log_items.append(
+            (
+                merge_resolved.stem,
+                keep_resolved.stem,
+                merge_rel,
+                keep_rel,
+                len(rewritten_files),
+            )
         )
 
     log_path = v_root / "log.md"
     if not log_path.is_symlink():
-        nl = "\n"
+        existing_log = ""
         if log_path.is_file():
             existing_log, _ = _read_text_preserve_eol(log_path)
-            if "\r\n" in existing_log:
-                nl = "\r\n"
+        if okf.is_v03_vault(v_root, log_text=existing_log or None):
+            v03_entries = [
+                f"- **dedup** | Merged [[{m_stem}]] into [[{k_stem}]]: removed `{m_rel}` into `{k_rel}` and updated {n_refs} referencing file(s)."
+                for m_stem, k_stem, m_rel, k_rel, n_refs in dedup_log_items
+            ]
+            new_log = okf.prepend_log_entry(
+                existing_log,
+                v03_entries,
+                day_str=today_iso,
+                default_title="Audit Log",
+                default_subtitle="Chronological audit log of vault operations.",
+            )
         else:
-            existing_log = "# Audit Log\n\n"
-        entries_block = nl.join(log_entries).replace("\n", nl)
-        lines = existing_log.splitlines(keepends=True)
-        if lines and lines[0].lstrip().startswith("# "):
-            idx = 1
-            while idx < len(lines) and not lines[idx].strip():
-                idx += 1
-            new_log = "".join(lines[:idx]) + entries_block + nl + "".join(lines[idx:])
-        else:
-            new_log = f"# Audit Log{nl}{nl}{entries_block}{nl}{existing_log}"
+            nl = "\r\n" if "\r\n" in existing_log else "\n"
+            if not existing_log:
+                existing_log = "# Audit Log\n\n"
+            legacy_entries = [
+                f"## [{today_iso}] dedup | Merged [[{m_stem}]] into [[{k_stem}]]\n"
+                f"- Removed `{m_rel}` into `{k_rel}` and updated {n_refs} referencing file(s).\n"
+                for m_stem, k_stem, m_rel, k_rel, n_refs in dedup_log_items
+            ]
+            entries_block = nl.join(legacy_entries).replace("\n", nl)
+            lines = existing_log.splitlines(keepends=True)
+            if lines and lines[0].lstrip().startswith("# "):
+                idx = 1
+                while idx < len(lines) and not lines[idx].strip():
+                    idx += 1
+                new_log = (
+                    "".join(lines[:idx]) + entries_block + nl + "".join(lines[idx:])
+                )
+            else:
+                new_log = f"# Audit Log{nl}{nl}{entries_block}{nl}{existing_log}"
         _atomic_write_text(log_path, new_log)
 
     return {

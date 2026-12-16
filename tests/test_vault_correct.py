@@ -176,10 +176,14 @@ class TestVaultCorrectSuite(unittest.TestCase):
         hist_current = hist_file.read_text(encoding="utf-8")
         self.assertEqual(hist_current, hist_text)
 
-        # Check log.md recorded the operation
+        # Check legacy v0.2 log.md recorded the operation and preserved bracketed format
         log_content = (self.vault_root / "log.md").read_text(encoding="utf-8")
         self.assertIn("correct | Acme Corp", log_content)
         self.assertIn("Preserved Historical Records", log_content)
+        self.assertLess(
+            log_content.index("correct | Acme Corp"),
+            log_content.index("## [2026-10-01]"),
+        )
 
     def test_dry_run_leaves_files_untouched(self):
         auth_file = self.vault_root / "wiki" / "entities" / "Beta Inc.md"
@@ -200,6 +204,264 @@ class TestVaultCorrectSuite(unittest.TestCase):
 
         self.assertEqual(len(results["authoritative_updated"]), 1)
         self.assertEqual(auth_file.read_text(encoding="utf-8"), orig_content)
+
+    def test_vault_correct_multiday_v03_log_order_passes_strict_lint(self):
+        """Regression test: vault-correct on an OKF v0.3 vault must prepend newest-first and pass vault-lint --strict."""
+        import contextlib
+        import datetime
+        import io
+        from scripts import init_vault, vault_lint
+
+        v3 = self.test_dir / "V03CorrectVault"
+        init_vault.init_vault(v3, quiet=True)
+        today = datetime.date.today().isoformat()
+        log_p = v3 / "log.md"
+        log_p.write_text(
+            log_p.read_text(encoding="utf-8").replace(f"## {today}", "## 2026-01-01"),
+            encoding="utf-8",
+        )
+        auth_note = v3 / "wiki" / "entities" / "Northwind.md"
+        auth_note.write_text(
+            '---\ntitle: "Northwind"\ntype: entity\nstatus: stable\n'
+            'created: "2026-01-01"\nupdated: "2026-01-01"\ntags: [cloud]\n---\n\n'
+            "# Northwind\n\nSpend is $50k/mo.\n",
+            encoding="utf-8",
+        )
+        idx_p = v3 / "index.md"
+        idx_p.write_text(
+            idx_p.read_text(encoding="utf-8") + "\n- [[Northwind]]\n",
+            encoding="utf-8",
+        )
+
+        res = execute_vault_correction(
+            vault_root=v3,
+            fact="Spend is $32k/mo",
+            stale_claim="Spend is $50k/mo",
+            target_authoritative="Northwind",
+            dry_run=False,
+            auto=False,
+        )
+        self.assertEqual(res["errors"], [])
+
+        today_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+        log_after = log_p.read_text(encoding="utf-8")
+        self.assertIn(f"## {today_utc}", log_after)
+        self.assertNotIn(f"## [{today_utc}]", log_after)
+        self.assertLess(log_after.index(f"## {today_utc}"), log_after.index("## 2026-01-01"))
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            lint_res = vault_lint.run_vault_lint(v3, strict=True, as_json=False)
+        self.assertTrue(lint_res["is_healthy"], lint_res)
+        self.assertTrue(lint_res["strict_passed"], lint_res)
+        self.assertEqual(lint_res["workspace_profile_warnings"], [])
+
+    def test_v03_human_reviewed_invalidation_and_same_second_tie_guard(self):
+        """Editing a human-reviewed OKF v0.3 note bumps generated.at without bare updated: and flags stale_verification_notes."""
+        import contextlib
+        import io
+        from scripts import init_vault, okf, vault_lint
+
+        v3 = self.test_dir / "V03VerifyVault"
+        init_vault.init_vault(v3, quiet=True)
+        (v3 / "log.md").write_text(
+            "# Audit Log\n\n## 2026-11-18\n\n- **init** | Baseline.\n",
+            encoding="utf-8",
+        )
+        concept = v3 / "wiki" / "concepts" / "Service Timeout.md"
+        concept.write_text(
+            '---\n'
+            'title: "Service Timeout"\n'
+            'type: concept\n'
+            'status: stable\n'
+            'tags:\n  - reliability/timeouts\n'
+            'sources:\n  - id: src-policy\n    resource: "https://example.com/timeout-policy"\n'
+            'generated:\n  by: "knowledge-compiler/1.4.3"\n  at: "2026-11-18T00:00:00Z"\n'
+            'verified:\n  - by: "human:alice"\n    at: "2026-11-18T00:05:00Z"\n'
+            '---\n\n'
+            '# Service Timeout\n\n'
+            'Default RPC timeout is 30 seconds.[^src-policy]\n',
+            encoding="utf-8",
+        )
+        (v3 / "index.md").write_text(
+            (v3 / "index.md").read_text(encoding="utf-8").rstrip()
+            + "\n- [Service Timeout](wiki/concepts/Service%20Timeout.md)\n",
+            encoding="utf-8",
+        )
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            before = vault_lint.run_vault_lint(v3, strict=True, as_json=False)
+        self.assertEqual(before["trust_tier_counts"]["human-reviewed"], 1)
+        self.assertEqual(before["stale_verification_notes"], [])
+
+        res = execute_vault_correction(
+            vault_root=v3,
+            fact="Default RPC timeout is 60 seconds",
+            stale_claim="30 seconds",
+            target_authoritative="Service Timeout",
+            apply=True,
+        )
+        self.assertEqual(res["errors"], [])
+        _, fm_yaml, _ = okf.split_frontmatter(concept.read_text(encoding="utf-8"))
+        self.assertIsNotNone(fm_yaml)
+        self.assertNotIn("updated:", fm_yaml)
+        fm = okf.parse_frontmatter(fm_yaml, strict=True)
+        self.assertRegex(fm["generated"]["at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+        self.assertNotEqual(fm["generated"]["at"], "2026-11-18T00:00:00Z")
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            after = vault_lint.run_vault_lint(v3, strict=True, as_json=False)
+        self.assertTrue(after["strict_passed"], after)
+        self.assertEqual(after["trust_tier_counts"]["human-reviewed"], 0)
+        self.assertEqual(after["stale_verification_notes"], ["wiki/concepts/Service Timeout.md"])
+
+        # Re-approve and mutate immediately (same second): +1s tie guard still flags stale verification
+        approve_res = vault_lint.approve_human_note(
+            v3, "wiki/concepts/Service Timeout.md", actor="human:bob"
+        )
+        self.assertTrue(approve_res["success"], approve_res)
+        res2 = execute_vault_correction(
+            vault_root=v3,
+            fact="Default RPC timeout is 120 seconds",
+            stale_claim="60 seconds",
+            target_authoritative="Service Timeout",
+            apply=True,
+        )
+        self.assertEqual(res2["errors"], [])
+        with contextlib.redirect_stdout(io.StringIO()):
+            after_fast = vault_lint.run_vault_lint(v3, strict=True, as_json=False)
+        self.assertEqual(after_fast["stale_verification_notes"], ["wiki/concepts/Service Timeout.md"])
+
+    def test_v03_inline_minimal_and_stale_syntheses_percent_encoded_links(self):
+        """Verify inline generated, missing generated, generated.at fallback, and %20 relative links in stale_syntheses."""
+        import contextlib
+        import io
+        from scripts import init_vault, okf, vault_lint
+
+        v3 = self.test_dir / "V03DriftVault"
+        init_vault.init_vault(v3, quiet=True)
+        (v3 / "log.md").write_text(
+            "# Audit Log\n\n## 2026-11-18\n\n- **init** | Baseline.\n",
+            encoding="utf-8",
+        )
+        concept = v3 / "wiki" / "concepts" / "Retry Budget.md"
+        concept.write_text(
+            '---\n'
+            'title: "Retry Budget"\n'
+            'type: concept\n'
+            'status: stable\n'
+            'generated: { by: "knowledge-compiler/1.4.3", at: "2026-11-18T00:00:00Z" }\n'
+            'verified:\n  - by: "human:alice"\n    at: "2026-11-18T00:05:00Z"\n'
+            '---\n\n'
+            '# Retry Budget\n\n'
+            'Retry budget cap is 10 percent.\n',
+            encoding="utf-8",
+        )
+        minimal = v3 / "wiki" / "concepts" / "Minimal Concept.md"
+        minimal.write_text(
+            '---\n'
+            'title: "Minimal Concept"\n'
+            'type: concept\n'
+            'status: stable\n'
+            'verified:\n  - by: "human:alice"\n    at: "2026-11-18T00:05:00Z"\n'
+            '---\n\n'
+            'Limit is 16GiB RAM.\n',
+            encoding="utf-8",
+        )
+        synthesis = v3 / "wiki" / "synthesis" / "Reliability Overview.md"
+        synthesis.write_text(
+            '---\n'
+            'title: "Reliability Overview"\n'
+            'type: synthesis\n'
+            'status: stable\n'
+            'generated:\n  by: "knowledge-compiler/1.4.3"\n  at: "2026-11-18T00:00:00Z"\n'
+            '---\n\n'
+            '# Reliability Overview\n\n'
+            'Synthesizes [Retry Budget](../concepts/Retry%20Budget.md) and '
+            '[Minimal Concept](../concepts/Minimal%20Concept.md).\n',
+            encoding="utf-8",
+        )
+        (v3 / "index.md").write_text(
+            (v3 / "index.md").read_text(encoding="utf-8").rstrip()
+            + "\n- [Retry Budget](wiki/concepts/Retry%20Budget.md)\n"
+            + "- [Minimal Concept](wiki/concepts/Minimal%20Concept.md)\n"
+            + "- [Reliability Overview](wiki/synthesis/Reliability%20Overview.md)\n",
+            encoding="utf-8",
+        )
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            before = vault_lint.run_vault_lint(v3, strict=True, strict_drift=True, as_json=False)
+        self.assertTrue(before["strict_drift_passed"], before)
+        self.assertEqual(before["stale_syntheses"], [])
+
+        res1 = execute_vault_correction(
+            vault_root=v3,
+            fact="Retry budget cap is 20 percent",
+            stale_claim="10 percent",
+            target_authoritative="Retry Budget",
+            apply=True,
+        )
+        self.assertEqual(res1["errors"], [])
+        res2 = execute_vault_correction(
+            vault_root=v3,
+            fact="Limit is 32GiB RAM",
+            stale_claim="16GiB RAM",
+            target_authoritative="Minimal Concept",
+            apply=True,
+        )
+        self.assertEqual(res2["errors"], [])
+
+        _, min_yaml, _ = okf.split_frontmatter(minimal.read_text(encoding="utf-8"))
+        self.assertNotIn("updated:", min_yaml or "")
+        min_fm = okf.parse_frontmatter(min_yaml or "", strict=True)
+        self.assertEqual(min_fm["generated"]["by"], "process:vault-correct")
+        self.assertTrue(okf.has_stale_verifications(min_fm))
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            after = vault_lint.run_vault_lint(v3, strict=True, strict_drift=True, as_json=False)
+        self.assertTrue(after["strict_passed"], after)
+        self.assertFalse(after["strict_drift_passed"])
+        self.assertEqual(len(after["stale_syntheses"]), 1)
+        stale_deps = [d["file"] for d in after["stale_syntheses"][0]["newer_dependencies"]]
+        self.assertIn("wiki/concepts/Retry Budget.md", stale_deps)
+        self.assertIn("wiki/concepts/Minimal Concept.md", stale_deps)
+
+    def test_starter_vault_copy_approve_correct_and_strict_lint(self):
+        """End-to-end verification on a temp copy of shipped examples/starter-vault."""
+        import contextlib
+        import io
+        from scripts import okf, vault_lint
+
+        starter_src = Path(__file__).resolve().parent.parent / "examples" / "starter-vault"
+        if not starter_src.is_dir():
+            self.skipTest("examples/starter-vault not present")
+        sv = self.test_dir / "starter_copy"
+        shutil.copytree(starter_src, sv)
+
+        target_rel = "wiki/concepts/Cloud Run Serverless Containers.md"
+        approve_res = vault_lint.approve_human_note(sv, target_rel, actor="human:reviewer")
+        self.assertTrue(approve_res["success"], approve_res)
+
+        res = execute_vault_correction(
+            vault_root=sv,
+            fact="Cloud Run supports up to 64 GiB memory per instance",
+            stale_claim="32 GiB",
+            target_authoritative="Cloud Run Serverless Containers",
+            apply=True,
+        )
+        self.assertEqual(res["errors"], [])
+        self.assertTrue(res["applied"])
+
+        _, fm_yaml, _ = okf.split_frontmatter((sv / target_rel).read_text(encoding="utf-8"))
+        self.assertNotIn("updated:", fm_yaml or "")
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            lint_after = vault_lint.run_vault_lint(sv, strict=True, strict_drift=True, as_json=False)
+        self.assertTrue(lint_after["is_healthy"], lint_after)
+        self.assertTrue(lint_after["strict_passed"], lint_after)
+        self.assertEqual(lint_after["workspace_profile_warnings"], [])
+        self.assertEqual(lint_after["conformance_errors"], [])
+        self.assertIn(target_rel, lint_after["stale_verification_notes"])
+        self.assertGreaterEqual(len(lint_after["stale_syntheses"]), 1)
 
 
 if __name__ == "__main__":
