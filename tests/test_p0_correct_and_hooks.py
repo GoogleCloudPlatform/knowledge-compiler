@@ -392,10 +392,19 @@ class TestP0VaultCorrect(unittest.TestCase):
         self.assertEqual(res["errors"], [])
         updated_txt = auth.read_text(encoding="utf-8")
         self.assertIn("  - resource: https://cloud.google.com/run\n    id: cr-1\n", updated_txt)
-        self.assertIn("generated:\n  by: knowledge-compiler/0.9.0\n  at: 2026-10-01\n", updated_txt)
+        self.assertIn("generated:\n  by: knowledge-compiler/0.9.0\n", updated_txt)
         self.assertIn("verified:\n  - by: human:reviewer\n    at: 2026-10-02\n", updated_txt)
+        import okf as _okf
+        _, fm_yaml, _ = _okf.split_frontmatter(updated_txt)
+        self.assertIsNotNone(fm_yaml)
+        fm_after = _okf.parse_frontmatter(fm_yaml, strict=True)
+        self.assertRegex(
+            str(fm_after["generated"]["at"]),
+            r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$",
+        )
+        self.assertTrue(_okf.has_stale_verifications(fm_after))
 
-        # Force old updated: date, run again when body already contains fact (no stale match) -> date unchanged
+        # Force old updated: date, run again when body already contains fact (no stale match) -> timestamps unchanged
         auth.write_text(updated_txt.replace(updated_txt.split("updated: ")[1].splitlines()[0], "2026-10-01"), encoding="utf-8")
         before = auth.read_text(encoding="utf-8")
         res2 = vault_correct.execute_vault_correction(
@@ -413,6 +422,8 @@ class TestP0VaultCorrect(unittest.TestCase):
         self.assertIn("--stale", skill_txt)
         self.assertIn("--apply", skill_txt)
         self.assertIn("Plan", skill_txt)
+        self.assertIn("generated.at", skill_txt)
+        self.assertIn("## YYYY-MM-DD", skill_txt)
 
     def test_masking_sentinel_tilde_fences_word_boundaries_bom_crlf_and_mode(self) -> None:
         # B2a + B2b + B2c + P2 BOM/CRLF/mode preservation

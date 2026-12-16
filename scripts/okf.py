@@ -31,6 +31,9 @@ a pure-Python stdlib fallback parser. Also implements OKF v0.3 §4–§12 semant
 - `validate_okf_concept`: validates OKF v0.3 §4–§11 conformance, citations, and Attested Computations.
 - `migrate_legacy_sources_in_frontmatter`: deterministically upgrades string `sources:` to `{id, resource}`.
 - `stamp_human_verification`: deterministically records `human:<id>` verification in frontmatter.
+- `bump_generated_at_in_yaml`: updates `generated.at` in place to UTC RFC 3339 without adding bare `updated:`.
+- `is_v03_vault`: detects OKF v0.3 bundles (`okf_version >= 0.3` or `## YYYY-MM-DD` `log.md`).
+- `prepend_log_entry`: inserts OKF v0.3 §9 newest-first entries into `log.md`.
 """
 from __future__ import annotations
 
@@ -42,7 +45,7 @@ import os
 from pathlib import Path
 import re
 import sys
-from typing import Any
+from typing import Any, Sequence
 import urllib.parse
 
 try:
@@ -80,6 +83,12 @@ _FOOTNOTE_DEF_RE = re.compile(r"(?m)^[ \t]*\[\^([^\]\s]+)\]:")
 _FOOTNOTE_REF_RE = re.compile(r"\[\^([^\]\s]+)\](?!:)")
 _COMPUTATION_HEADING_RE = re.compile(r"(?m)^[ \t]{0,3}#{1,6}[ \t]+Computation\b")
 _HUMAN_ID_RE = re.compile(r"^[A-Za-z0-9._@-]+$")
+_LOG_H2_LINE_RE = re.compile(r"^[ \t]{0,3}##[ \t]+(.+?)[ \t]*$")
+_LOG_V03_DATE_H2_RE = re.compile(r"^[ \t]{0,3}##[ \t]+(\d{4}-\d{2}-\d{2})[ \t]*$")
+_LOG_DATE_HEADING_RE = re.compile(
+    r"^(?:\[(\d{4}-\d{2}-\d{2})\]|(\d{4}-\d{2}-\d{2}))(?=$|[ \t|—\-:])"
+)
+_LOG_OPEN_FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
 
 
 class OKFParseError(ValueError):
@@ -3732,11 +3741,10 @@ def _format_yaml_value(val: Any) -> str:
     return _format_yaml_scalar(val)
 
 
-def _replace_top_level_key_block(
-    yaml_text: str, key: str, replacement_block: str, nl: str
-) -> str:
-    """Surgically replace a top-level `key:` block in `yaml_text`, or append it if absent."""
-    lines = yaml_text.splitlines()
+def _find_top_level_key_span(
+    lines: list[str], key: str
+) -> tuple[int | None, int]:
+    """Locate `[start_line, end_line)` of top-level YAML `key:` in `lines`."""
     start_line: int | None = None
     end_line: int = len(lines)
 
@@ -3820,6 +3828,16 @@ def _replace_top_level_key_block(
             end_line = j
             break
 
+    return start_line, end_line
+
+
+def _replace_top_level_key_block(
+    yaml_text: str, key: str, replacement_block: str, nl: str
+) -> str:
+    """Surgically replace a top-level `key:` block in `yaml_text`, or append it if absent."""
+    lines = yaml_text.splitlines()
+    start_line, end_line = _find_top_level_key_span(lines, key)
+
     repl_lines = replacement_block.splitlines()
     if start_line is not None:
         new_lines = lines[:start_line] + repl_lines + lines[end_line:]
@@ -3828,6 +3846,168 @@ def _replace_top_level_key_block(
             lines.pop()
         new_lines = lines + repl_lines
     return nl.join(new_lines)
+
+
+def bump_generated_at_in_yaml(
+    yaml_text: str,
+    generated_val: dict[str, Any] | None,
+    new_ts: str,
+    nl: str,
+    *,
+    default_actor: str = "process:vault-correct",
+) -> str:
+    """Update `generated.at` in place inside `yaml_text`, or append `generated:` if absent."""
+    lines = yaml_text.splitlines()
+    start_line, end_line = _find_top_level_key_span(lines, "generated")
+    formatted_ts = _format_yaml_scalar(new_ts)
+
+    if start_line is None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines.extend(
+            [
+                "generated:",
+                f"  by: {_format_yaml_scalar(default_actor)}",
+                f"  at: {formatted_ts}",
+            ]
+        )
+        return nl.join(lines)
+
+    header_line = lines[start_line]
+    cleaned_header = _strip_inline_comment(header_line)
+    colon_idx = _matches_top_level_key(header_line, "generated")
+    after = cleaned_header[colon_idx + 1 :].strip() if colon_idx >= 0 else ""
+
+    if after.startswith("{"):
+        ordered_map: dict[str, Any] = {}
+        if isinstance(generated_val, dict):
+            if str(generated_val.get("by") or "").strip():
+                ordered_map["by"] = generated_val["by"]
+            else:
+                ordered_map["by"] = default_actor
+            ordered_map["at"] = new_ts
+            for k, v in generated_val.items():
+                if k not in ("by", "at"):
+                    ordered_map[k] = v
+        else:
+            ordered_map["by"] = default_actor
+            ordered_map["at"] = new_ts
+        repl = f"generated: {_format_yaml_value(ordered_map)}"
+        return nl.join(lines[:start_line] + [repl] + lines[end_line:])
+
+    block_lines = list(lines[start_line + 1 : end_line])
+    child_indent = "  "
+    for child in block_lines:
+        stripped = child.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        leading = child[: len(child) - len(child.lstrip(" "))]
+        if leading:
+            child_indent = leading
+            break
+
+    if (
+        not isinstance(generated_val, dict)
+        or not str(generated_val.get("by") or "").strip()
+    ):
+        has_by = any(
+            re.match(rf"^{re.escape(child_indent)}by:[ \t]*", ch)
+            for ch in block_lines
+        )
+        if not has_by:
+            block_lines.insert(
+                0, f"{child_indent}by: {_format_yaml_scalar(default_actor)}"
+            )
+
+    at_pattern = re.compile(rf"^{re.escape(child_indent)}at:[ \t]*")
+    at_idx: int | None = None
+    for idx, child in enumerate(block_lines):
+        if at_pattern.match(child):
+            at_idx = idx
+            break
+
+    if at_idx is not None:
+        at_end = at_idx + 1
+        while at_end < len(block_lines):
+            nxt = block_lines[at_end]
+            if nxt.strip() and _leading_spaces(nxt) > len(child_indent):
+                at_end += 1
+            else:
+                break
+        block_lines[at_idx:at_end] = [f"{child_indent}at: {formatted_ts}"]
+    else:
+        insert_pos = len(block_lines)
+        while insert_pos > 0 and not block_lines[insert_pos - 1].strip():
+            insert_pos -= 1
+        block_lines.insert(insert_pos, f"{child_indent}at: {formatted_ts}")
+
+    header_out = "generated:" if after else lines[start_line]
+    return nl.join(lines[:start_line] + [header_out] + block_lines + lines[end_line:])
+
+
+def _has_v03_log_date_heading(log_text: str) -> bool:
+    """Return True if `log_text` contains an unfenced OKF v0.3 `## YYYY-MM-DD` heading."""
+    fence_char: str | None = None
+    fence_len = 0
+    for line in log_text.splitlines():
+        if fence_char is None:
+            fm = _LOG_OPEN_FENCE_RE.match(line)
+            if fm:
+                marker, info = fm.group(1), fm.group(2)
+                if not (marker[0] == "`" and "`" in info):
+                    fence_char = marker[0]
+                    fence_len = len(marker)
+                    continue
+        else:
+            stripped_l = line.lstrip(" \t")
+            indent_len = len(line) - len(stripped_l)
+            stripped_all = stripped_l.rstrip(" \t")
+            if (
+                indent_len <= 3
+                and len(stripped_all) >= fence_len
+                and set(stripped_all) == {fence_char}
+            ):
+                fence_char = None
+                fence_len = 0
+            continue
+
+        m_v03 = _LOG_V03_DATE_H2_RE.match(line)
+        if m_v03:
+            try:
+                date.fromisoformat(m_v03.group(1))
+                return True
+            except ValueError:
+                continue
+    return False
+
+
+def is_v03_vault(vault_root: Path, *, log_text: str | None = None) -> bool:
+    """Detect whether a vault uses OKF v0.3 (`okf_version >= 0.3` or `## YYYY-MM-DD` log)."""
+    root_index = Path(vault_root) / "index.md"
+    if root_index.is_file() and not root_index.is_symlink():
+        try:
+            idx_text = root_index.read_text(encoding="utf-8", errors="ignore")
+            _, yaml_text, _ = split_frontmatter(idx_text)
+            if yaml_text is not None:
+                fm = parse_frontmatter(yaml_text, strict=False)
+                ver_tuple = _parse_okf_version_tuple(fm.get("okf_version"))
+                if ver_tuple is not None:
+                    return ver_tuple >= (0, 3)
+        except OSError:
+            pass
+
+    effective_log = log_text
+    if effective_log is None:
+        log_path = Path(vault_root) / "log.md"
+        if log_path.is_file() and not log_path.is_symlink():
+            try:
+                effective_log = log_path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                effective_log = None
+
+    if effective_log:
+        return _has_v03_log_date_heading(effective_log.removeprefix("\ufeff"))
+    return False
 
 
 def migrate_legacy_sources_in_frontmatter(
@@ -4008,3 +4188,146 @@ def stamp_human_verification(
         yaml_text, "verified", nl.join(block_lines), nl
     )
     return f"{bom}---{nl}{new_yaml}{nl}---{close_nl}{body}"
+
+
+def prepend_log_entry(
+    log_text: str,
+    entry_lines: Sequence[str],
+    *,
+    day_str: str | None = None,
+    default_title: str = "Vault Activity Log",
+    default_subtitle: str = "Chronological audit log of vault operations.",
+) -> str:
+    """Insert an OKF v0.3 §9 newest-first audit log entry into `log.md`.
+
+    Reuses an existing `## YYYY-MM-DD` heading for `today` (tolerating trailing
+    whitespace and an optional blank line before bullets) when it appears at or
+    before any older date heading; otherwise inserts a new `## YYYY-MM-DD`
+    section directly above the first heading whose calendar date is `<= today`
+    (handling both OKF v0.3 `## YYYY-MM-DD` and legacy `## [YYYY-MM-DD]`).
+    Preserves UTF-8 BOM, LF/CRLF line endings, optional legacy YAML frontmatter,
+    and CommonMark fenced code blocks (` ``` ` / `~~~`).
+    """
+    normalized_entries: list[str] = []
+    for raw in entry_lines:
+        if raw is None:
+            continue
+        text_item = str(raw)
+        split_items = text_item.splitlines()
+        if split_items:
+            normalized_entries.extend(split_items)
+        elif not text_item:
+            normalized_entries.append("")
+    if not normalized_entries or not any(ln.strip() for ln in normalized_entries):
+        return log_text
+
+    today = (day_str or date.today().isoformat()).strip()
+    try:
+        date.fromisoformat(today)
+    except ValueError as exc:
+        raise ValueError(f"Invalid ISO date for log entry: {today!r}") from exc
+
+    bom = "\ufeff" if log_text.startswith("\ufeff") else ""
+    raw_text = log_text[len(bom) :]
+    nl = "\r\n" if "\r\n" in raw_text else "\n"
+
+    if not raw_text.strip():
+        return (
+            f"{bom}# {default_title}{nl}{nl}"
+            f"{default_subtitle}{nl}{nl}"
+            f"## {today}{nl}"
+            f"{nl.join(normalized_entries)}{nl}"
+        )
+
+    fm_prefix, yaml_text, body = split_frontmatter(raw_text)
+    if yaml_text is not None:
+        prefix = bom + fm_prefix
+        work_text = body
+    else:
+        prefix = bom
+        work_text = raw_text
+
+    if not work_text.strip():
+        return (
+            f"{prefix}# {default_title}{nl}{nl}"
+            f"{default_subtitle}{nl}{nl}"
+            f"## {today}{nl}"
+            f"{nl.join(normalized_entries)}{nl}"
+        )
+
+    lines = work_text.splitlines()
+    today_heading = f"## {today}"
+    fence_char: str | None = None
+    fence_len = 0
+    insert_idx: int | None = None
+    first_non_date_h2: int | None = None
+    saw_any_date_h2 = False
+
+    for idx, line in enumerate(lines):
+        if fence_char is None:
+            fm = _LOG_OPEN_FENCE_RE.match(line)
+            if fm:
+                marker, info = fm.group(1), fm.group(2)
+                if not (marker[0] == "`" and "`" in info):
+                    fence_char = marker[0]
+                    fence_len = len(marker)
+                    continue
+        else:
+            stripped_l = line.lstrip(" \t")
+            indent_len = len(line) - len(stripped_l)
+            stripped_all = stripped_l.rstrip(" \t")
+            if (
+                indent_len <= 3
+                and len(stripped_all) >= fence_len
+                and set(stripped_all) == {fence_char}
+            ):
+                fence_char = None
+                fence_len = 0
+            continue
+
+        h2_m = _LOG_H2_LINE_RE.match(line)
+        if not h2_m:
+            continue
+
+        heading_rest = re.sub(r"[ \t]+#+[ \t]*$", "", h2_m.group(1).strip()).strip()
+        if heading_rest == today:
+            insert_at = idx + 1
+            if (
+                insert_at < len(lines)
+                and not lines[insert_at].strip()
+                and insert_at + 1 < len(lines)
+                and lines[insert_at + 1].strip()
+                and not _LOG_H2_LINE_RE.match(lines[insert_at + 1])
+            ):
+                insert_at += 1
+            lines[insert_at:insert_at] = normalized_entries
+            return prefix + nl.join(lines).rstrip("\r\n") + nl
+
+        dm = _LOG_DATE_HEADING_RE.match(heading_rest)
+        if dm:
+            heading_date = dm.group(1) or dm.group(2)
+            try:
+                date.fromisoformat(heading_date)
+            except ValueError:
+                if first_non_date_h2 is None:
+                    first_non_date_h2 = idx
+                continue
+            saw_any_date_h2 = True
+            if heading_date <= today and insert_idx is None:
+                insert_idx = idx
+                break
+        elif first_non_date_h2 is None:
+            first_non_date_h2 = idx
+
+    if insert_idx is None and not saw_any_date_h2:
+        insert_idx = first_non_date_h2
+
+    if insert_idx is not None:
+        block = [today_heading, *normalized_entries, ""]
+        if insert_idx > 0 and lines[insert_idx - 1].strip():
+            block.insert(0, "")
+        lines[insert_idx:insert_idx] = block
+        return prefix + nl.join(lines).rstrip("\r\n") + nl
+
+    base = work_text.rstrip("\r\n")
+    return f"{prefix}{base}{nl}{nl}{today_heading}{nl}{nl.join(normalized_entries)}{nl}"

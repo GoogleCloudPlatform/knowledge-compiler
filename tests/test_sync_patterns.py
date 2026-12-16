@@ -636,6 +636,163 @@ Prevents infinite LLM recursion loops.
         self.assertIn("/wiki/concepts/Public%20Concept.md", sanitized)
         self.assertTrue(any("x-kc-corroborates" in n for n in notes))
 
+    def test_share_and_pull_multiday_log_order_passes_strict_vault_lint(self):
+        """Regression test for Issue #24: share/pull across calendar days must keep log.md newest-first for vault-lint."""
+        import contextlib
+        import datetime
+        import io
+        import subprocess
+
+        import init_vault
+        import vault_lint
+        from hooks import auto_sync_vault
+
+        scripts_dir = Path(__file__).resolve().parent.parent / "scripts"
+        today = datetime.date.today().isoformat()
+
+        def _make_backdated_vault(root: Path, older_date: str = "2026-01-01") -> None:
+            init_vault.init_vault(root, quiet=True)
+            lp = root / "log.md"
+            lp.write_text(
+                lp.read_text(encoding="utf-8").replace(f"## {today}", f"## {older_date}"),
+                encoding="utf-8",
+            )
+
+        def _write_pattern(root: Path, rel_path: str, title: str) -> Path:
+            p = root / rel_path
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(
+                f"---\n"
+                f'title: "{title}"\n'
+                f"type: concept\n"
+                f'description: "Retry with backoff."\n'
+                f'created: "2026-01-01"\n'
+                f'updated: "2026-01-01"\n'
+                f"tags:\n"
+                f"  - resilience\n"
+                f"status: draft\n"
+                f"---\n\n"
+                f"# {title}\n\n"
+                f"Retry idempotent calls with exponential backoff.\n",
+                encoding="utf-8",
+            )
+            return p
+
+        # 1. Exact Issue #24 CLI repro: vault-init -> backdate -> share -> vault-lint --strict
+        shared = Path(self.test_dir) / "issue24_shared"
+        personal = Path(self.test_dir) / "issue24_personal"
+        _make_backdated_vault(shared, "2026-01-01")
+        _make_backdated_vault(personal, "2026-01-01")
+        _write_pattern(personal, "wiki/patterns/Retry Pattern.md", "Retry Pattern")
+
+        r_share = subprocess.run(
+            [
+                sys.executable,
+                str(scripts_dir / "sync_patterns.py"),
+                "share",
+                "wiki/patterns/Retry Pattern.md",
+                "--vault",
+                str(personal),
+                "--repo-dir",
+                str(shared),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(r_share.returncode, 0, r_share.stdout + r_share.stderr)
+
+        shared_log = (shared / "log.md").read_text(encoding="utf-8")
+        self.assertIn(f"## {today}", shared_log)
+        self.assertNotIn(f"## [{today}]", shared_log)
+        self.assertLess(shared_log.index(f"## {today}"), shared_log.index("## 2026-01-01"))
+
+        r_lint_shared = subprocess.run(
+            [sys.executable, str(scripts_dir / "vault_lint.py"), str(shared), "--strict"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(r_lint_shared.returncode, 0, r_lint_shared.stdout + r_lint_shared.stderr)
+
+        # 2. Second share on the same day reuses the existing ## YYYY-MM-DD heading
+        _write_pattern(personal, "wiki/patterns/Idempotency Key.md", "Idempotency Key")
+        res_share2 = sync_patterns.share_pattern(
+            personal / "wiki/patterns/Idempotency Key.md",
+            shared,
+            vault_root=personal,
+            dry_run=False,
+        )
+        self.assertTrue(res_share2["success"])
+        shared_log_2 = (shared / "log.md").read_text(encoding="utf-8")
+        self.assertEqual(shared_log_2.count(f"## {today}"), 1)
+        with contextlib.redirect_stdout(io.StringIO()):
+            lint_shared = vault_lint.run_vault_lint(shared, strict=True, as_json=False)
+        self.assertTrue(lint_shared["is_healthy"], lint_shared)
+        self.assertTrue(lint_shared["strict_passed"], lint_shared)
+        self.assertEqual(lint_shared["workspace_profile_warnings"], [])
+
+        # 3. Pull via CLI into a backdated personal vault -> vault-lint --strict exits 0
+        personal_pull = Path(self.test_dir) / "issue24_personal_pull"
+        _make_backdated_vault(personal_pull, "2026-01-01")
+        r_pull = subprocess.run(
+            [
+                sys.executable,
+                str(scripts_dir / "sync_patterns.py"),
+                "pull",
+                "--vault",
+                str(personal_pull),
+                "--repo-dir",
+                str(shared),
+                "--no-git-pull",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(r_pull.returncode, 0, r_pull.stdout + r_pull.stderr)
+
+        pull_log = (personal_pull / "log.md").read_text(encoding="utf-8")
+        self.assertIn(f"## {today}", pull_log)
+        self.assertNotIn(f"## [{today}]", pull_log)
+        self.assertIn("[[Retry Pattern]]", pull_log)
+        self.assertLess(pull_log.index(f"## {today}"), pull_log.index("## 2026-01-01"))
+
+        r_lint_pull = subprocess.run(
+            [sys.executable, str(scripts_dir / "vault_lint.py"), str(personal_pull), "--strict"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(r_lint_pull.returncode, 0, r_lint_pull.stdout + r_lint_pull.stderr)
+
+        # 4. Shared repo created via init_patterns_repo also stays strict-lint green across days
+        init_repo_dir = Path(self.test_dir) / "issue24_init_patterns_repo"
+        sync_patterns.init_patterns_repo(init_repo_dir, init_git=False)
+        (init_repo_dir / "log.md").write_text(
+            (init_repo_dir / "log.md").read_text(encoding="utf-8").replace(f"## {today}", "## 2026-01-01"),
+            encoding="utf-8",
+        )
+        res_repo_share = sync_patterns.share_pattern(
+            personal / "wiki/patterns/Retry Pattern.md",
+            init_repo_dir,
+            vault_root=personal,
+            dry_run=False,
+        )
+        self.assertTrue(res_repo_share["success"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            lint_repo = vault_lint.run_vault_lint(init_repo_dir, strict=True, as_json=False)
+        self.assertTrue(lint_repo["is_healthy"], lint_repo)
+        self.assertTrue(lint_repo["strict_passed"], lint_repo)
+        self.assertEqual(lint_repo["workspace_profile_warnings"], [])
+
+        # 5. Union-merging concurrent v0.3 logs with share + pull entries keeps newest-first order
+        merged = auto_sync_vault.merge_log_markdown(shared_log_2, pull_log)
+        self.assertEqual(merged.count(f"## {today}"), 1)
+        self.assertLess(merged.index(f"## {today}"), merged.index("## 2026-01-01"))
+        self.assertIn("- **share** | [[Retry Pattern]]", merged)
+        self.assertIn("- **pull** | Synchronized 2 shared pattern(s)", merged)
+
 
 if __name__ == "__main__":
     unittest.main()

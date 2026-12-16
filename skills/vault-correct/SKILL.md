@@ -72,10 +72,10 @@ Triggered during:
    - Notes under `raw/`, `archive/`, `meetings/`, `1-1/`, `journal/`, `incidents/`, and `wiki/sources/` are **never edited**.
    - Reserved instruction, index, and config paths (`GEMINI.md`, `AGENTS.md`, `CLAUDE.md`, `.agents/`, `.gemini/`, `rules/`, `skills/`, `hooks.json`, `plugin.json`, `index.md`, `wiki/skill-impact.md`) and **symlinks** are hard-excluded from mutation.
    - Any note whose filename carries explicit date provenance (`YYYY-MM-DD` or `(YYYY-MM)`) or whose frontmatter `status` is `superseded`, `archived`, `completed`, `deprecated`, or `done` is **never edited**.
-   - `log.md` past entries are never edited (only a new audit entry is appended upon `--apply`).
+   - `log.md` past entries are never edited (only a new newest-first OKF v0.3 `## YYYY-MM-DD` audit entry — or legacy `## [YYYY-MM-DD]` entry on v0.2 vaults — is inserted upon `--apply`).
 
 3. **Frontmatter, Code & Link Masking**:
-   - YAML frontmatter (`title`, `tags`, `aliases`, `sources`, `generated`, `verified`) is separated before any body replacement and never altered (only `updated:` is bumped when body bytes change).
+   - YAML frontmatter (`title`, `tags`, `aliases`, `sources`, `verified`) is separated before any body replacement and never altered. When body bytes change, OKF v0.3 notes bump `generated.at` in place to the current UTC RFC 3339 timestamp (so `vault-lint` flags stale `verified[].at < generated.at` verifications without adding a bare `updated:` key), while legacy v0.2 notes without `generated:` continue bumping `updated:`.
    - Fenced code blocks, inline backtick code spans, and existing `[[wikilinks]]` are masked so they are never corrupted or double-wrapped.
 
 4. **SHA-256 CAS & Atomic Writes**:

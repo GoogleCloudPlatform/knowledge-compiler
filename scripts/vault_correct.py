@@ -28,7 +28,7 @@ Implements the Write-Correctness Laws:
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import difflib
 import hashlib
 import json
@@ -200,11 +200,53 @@ def parse_frontmatter(content: str) -> Tuple[Dict[str, Any], str]:
     return _parse_frontmatter_yaml(fm_text), body
 
 
-def update_frontmatter_date(content: str, new_date: Optional[str] = None) -> str:
-    """Updates the top-level 'updated: YYYY-MM-DD' field in frontmatter."""
-    if new_date is None:
-        new_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+def _resolve_utc_timestamp(
+    fm: Dict[str, Any],
+    new_date: Optional[str],
+    new_timestamp: Optional[str],
+) -> Tuple[str, str]:
+    """Return `(date_str, rfc3339_utc_ts)` for frontmatter timestamp updates."""
+    if new_timestamp is not None:
+        ts = new_timestamp.strip()
+        date_part = new_date.strip() if new_date is not None else ts[:10]
+        return date_part, ts
 
+    if new_date is not None:
+        d_clean = new_date.strip()
+        if "T" in d_clean or "t" in d_clean:
+            return d_clean[:10], d_clean
+        return d_clean, f"{d_clean}T00:00:00Z"
+
+    now_dt = datetime.now(timezone.utc).replace(microsecond=0)
+    # Avoid a same-second tie with a just-stamped `verified[].at` (OKF v0.3 §5.3
+    # requires `verified[].at < generated.at` to mark verifications stale).
+    ver_secs = set()
+    for entry in okf.normalize_verified_list(fm.get("verified")):
+        ver_at = okf.parse_iso_datetime(entry.get("at"), require_offset=True)
+        if ver_at is not None:
+            ver_secs.add(ver_at.astimezone(timezone.utc).replace(microsecond=0))
+    while now_dt in ver_secs:
+        now_dt = now_dt + timedelta(seconds=1)
+    return now_dt.strftime("%Y-%m-%d"), now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def update_frontmatter_date(
+    content: str,
+    new_date: Optional[str] = None,
+    *,
+    new_timestamp: Optional[str] = None,
+    is_v03_vault: bool = False,
+) -> str:
+    """Updates timestamp metadata in frontmatter on note mutation.
+
+    For OKF v0.3 notes (notes carrying a `generated:` mapping, OKF v0.3 fields
+    such as `verified:` / `stale_after:` / `superseded_by:` / `x-*`, or notes in
+    an OKF v0.3 bundle without a bare `updated:` key), bumps `generated.at` in
+    place to a UTC RFC 3339 timestamp (`YYYY-MM-DDTHH:MM:SSZ`) so OKF v0.3 §5.3
+    marks stale verifications (`verified[].at < generated.at`) without appending
+    a bare `updated:` key. Preserves existing `updated:` bumping in place when
+    already present, and appends `updated: YYYY-MM-DD` on legacy v0.2 notes.
+    """
     bom = "\ufeff" if content.startswith("\ufeff") else ""
     text = content[len(bom) :]
     if not text.startswith("---"):
@@ -219,18 +261,51 @@ def update_frontmatter_date(content: str, new_date: Optional[str] = None) -> str
     close_nl = match.group(3)
     body = match.group(4)
 
-    if re.search(r"^updated:[ \t]*[^\r\n]*(?=\r?$)", fm_text, re.MULTILINE):
+    fm = _parse_frontmatter_yaml(fm_text) if fm_text.strip() else {}
+    date_str, ts_str = _resolve_utc_timestamp(fm, new_date, new_timestamp)
+
+    has_generated_map = isinstance(fm.get("generated"), dict)
+    has_verified = fm.get("verified") is not None
+    has_updated = bool(
+        re.search(r"^updated:[ \t]*[^\r\n]*(?=\r?$)", fm_text, re.MULTILINE)
+    )
+    has_v03_fm = (
+        has_generated_map
+        or has_verified
+        or any(str(k).startswith("x-") for k in fm)
+        or any(k in fm for k in ("stale_after", "superseded_by"))
+    )
+
+    should_bump_generated = (
+        has_generated_map
+        or has_verified
+        or ((is_v03_vault or has_v03_fm) and not has_updated)
+    )
+
+    new_fm = fm_text
+    if should_bump_generated:
+        gen_val = fm.get("generated") if has_generated_map else None
+        new_fm = okf.bump_generated_at_in_yaml(new_fm, gen_val, ts_str, nl)
+        if has_updated:
+            new_fm = re.sub(
+                r"^updated:[ \t]*[^\r\n]*(?=\r?$)",
+                lambda _m: f"updated: {date_str}",
+                new_fm,
+                count=1,
+                flags=re.MULTILINE,
+            )
+    elif has_updated:
         new_fm = re.sub(
             r"^updated:[ \t]*[^\r\n]*(?=\r?$)",
-            lambda _m: f"updated: {new_date}",
-            fm_text,
+            lambda _m: f"updated: {date_str}",
+            new_fm,
             count=1,
             flags=re.MULTILINE,
         )
     elif fm_text.strip():
-        new_fm = fm_text.rstrip("\r\n") + f"{nl}updated: {new_date}"
+        new_fm = fm_text.rstrip("\r\n") + f"{nl}updated: {date_str}"
     else:
-        new_fm = f"updated: {new_date}"
+        new_fm = f"updated: {date_str}"
 
     return f"{bom}---{nl}{new_fm}{nl}---{close_nl}{body}"
 
@@ -1077,6 +1152,7 @@ def execute_vault_correction(
             classified["authoritative"].extend(direct_cls["authoritative"])
 
     # Validate authoritative note identification
+    is_v03 = okf.is_v03_vault(vault_root)
     auth_list = classified["authoritative"]
     if not auth_list:
         if not auto:
@@ -1144,7 +1220,9 @@ def execute_vault_correction(
                 )
 
         if new_body != orig_body:
-            updated_auth = update_frontmatter_date(fm_prefix + new_body)
+            updated_auth = update_frontmatter_date(
+                fm_prefix + new_body, is_v03_vault=is_v03
+            )
             diff_text = _build_unified_diff(
                 auth_entry["rel_path"], auth_content, updated_auth
             )
@@ -1201,7 +1279,9 @@ def execute_vault_correction(
             for rw in rest_warnings:
                 results["warnings"].append(f"{rest['rel_path']}: {rw}")
             if count > 0 and new_content != r_content:
-                new_content = update_frontmatter_date(new_content)
+                new_content = update_frontmatter_date(
+                    new_content, is_v03_vault=is_v03
+                )
                 diff_text = _build_unified_diff(rest["rel_path"], r_content, new_content)
                 planned_writes.append(
                     {
@@ -1236,33 +1316,53 @@ def execute_vault_correction(
             log_sha = _sha256_bytes(log_bytes)
             cur_log = log_bytes.decode("utf-8")
             today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-            log_entry = [
-                f"\n## [{today_str}] correct | {auth_title}",
-                f"- **Fact**: {fact}",
-                f"- **Authoritative**: `[[{auth_entry['rel_path']}]]` (updated)",
-            ]
-            if results["restatements_refactored"]:
-                log_entry.append("- **Refactored Restatements**:")
-                for rf in results["restatements_refactored"]:
-                    log_entry.append(
-                        f"  - `[[{rf['rel_path']}]]` ({rf['replacements']} occurrence(s) linked)"
-                    )
-            if results["historical_preserved"]:
-                log_entry.append(
-                    f"- **Preserved Historical Records**: {len(results['historical_preserved'])} notes preserved"
-                )
-            log_entry.append("")
+            use_v03_log = is_v03 or okf.is_v03_vault(vault_root, log_text=cur_log)
+            clean_fact = " ".join(fact.splitlines()).strip()
 
-            if "## [" in cur_log:
-                first_idx = cur_log.index("## [")
-                new_log = (
-                    cur_log[:first_idx]
-                    + "\n".join(log_entry).lstrip("\n")
-                    + "\n"
-                    + cur_log[first_idx:]
-                )
+            if use_v03_log:
+                v03_entry = [
+                    f"- **correct** | {auth_title}: {clean_fact}",
+                    f"  - **Authoritative**: `[[{auth_entry['rel_path']}]]` (updated)",
+                ]
+                if results["restatements_refactored"]:
+                    v03_entry.append("  - **Refactored Restatements**:")
+                    for rf in results["restatements_refactored"]:
+                        v03_entry.append(
+                            f"    - `[[{rf['rel_path']}]]` ({rf['replacements']} occurrence(s) linked)"
+                        )
+                if results["historical_preserved"]:
+                    v03_entry.append(
+                        f"  - **Preserved Historical Records**: {len(results['historical_preserved'])} notes preserved"
+                    )
+                new_log = okf.prepend_log_entry(cur_log, v03_entry, day_str=today_str)
             else:
-                new_log = cur_log + "\n" + "\n".join(log_entry)
+                legacy_entry = [
+                    f"\n## [{today_str}] correct | {auth_title}",
+                    f"- **Fact**: {fact}",
+                    f"- **Authoritative**: `[[{auth_entry['rel_path']}]]` (updated)",
+                ]
+                if results["restatements_refactored"]:
+                    legacy_entry.append("- **Refactored Restatements**:")
+                    for rf in results["restatements_refactored"]:
+                        legacy_entry.append(
+                            f"  - `[[{rf['rel_path']}]]` ({rf['replacements']} occurrence(s) linked)"
+                        )
+                if results["historical_preserved"]:
+                    legacy_entry.append(
+                        f"- **Preserved Historical Records**: {len(results['historical_preserved'])} notes preserved"
+                    )
+                legacy_entry.append("")
+
+                if "## [" in cur_log:
+                    first_idx = cur_log.index("## [")
+                    new_log = (
+                        cur_log[:first_idx]
+                        + "\n".join(legacy_entry).lstrip("\n")
+                        + "\n"
+                        + cur_log[first_idx:]
+                    )
+                else:
+                    new_log = cur_log + "\n" + "\n".join(legacy_entry)
 
             planned_writes.append(
                 {

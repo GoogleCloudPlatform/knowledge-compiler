@@ -2381,34 +2381,60 @@ def update_target_index(repo_root: Path, rel_path: str, title: str):
     index_file.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
 
 
-def append_target_log(repo_root: Path, title: str, source: str):
-    """Appends an OKF v0.2 audit log entry."""
-    log_file = repo_root / "log.md"
-    if not log_file.exists():
+def _prepend_log_entry(
+    log_file: Path,
+    entry_lines: List[str],
+    *,
+    day_str: Optional[str] = None,
+) -> None:
+    """Insert an OKF v0.3 §9 newest-first audit log entry into `log.md`."""
+    if not log_file.exists() or not entry_lines:
         return
-
-    today = datetime.date.today().isoformat()
-    entry = f"\n## [{today}] share | [[{title}]] (via {source})\n- Sync operation completed.\n"
-
-    with open(log_file, "a", encoding="utf-8") as f:
-        f.write(entry)
-
-
-def append_pull_log(repo_root: Path, pulled_files: List[str]):
-    """Appends an OKF v0.2 pull audit log entry with valid per-note wikilinks."""
-    log_file = repo_root / "log.md"
-    if not log_file.exists() or not pulled_files:
-        return
-
-    today = datetime.date.today().isoformat()
-    bullets = "\n".join(
-        f"- Pulled [[{Path(rel).stem}]] (`{rel}`) from shared patterns repository."
-        for rel in pulled_files
+    existing = log_file.read_bytes().decode("utf-8")
+    updated = okf.prepend_log_entry(
+        existing,
+        entry_lines,
+        day_str=day_str,
+        default_title="Operations Log",
+        default_subtitle=(
+            "Chronological audit ledger of pattern contributions and updates."
+        ),
     )
-    entry = f"\n## [{today}] pull | Synchronized {len(pulled_files)} shared pattern(s) from shared repository\n{bullets}\n"
+    log_file.write_bytes(updated.encode("utf-8"))
 
-    with open(log_file, "a", encoding="utf-8") as f:
-        f.write(entry)
+
+def append_target_log(
+    repo_root: Path,
+    title: str,
+    source: str,
+    *,
+    day_str: Optional[str] = None,
+):
+    """Prepends an OKF v0.3 §9 newest-first share audit log entry."""
+    _prepend_log_entry(
+        repo_root / "log.md",
+        [f"- **share** | [[{title}]] (via `{source}`)"],
+        day_str=day_str,
+    )
+
+
+def append_pull_log(
+    repo_root: Path,
+    pulled_files: List[str],
+    *,
+    day_str: Optional[str] = None,
+):
+    """Prepends an OKF v0.3 §9 newest-first pull audit log entry with wikilinks."""
+    if not pulled_files:
+        return
+    entry_lines = [
+        f"- **pull** | Synchronized {len(pulled_files)} shared pattern(s) from shared repository",
+        *(
+            f"  - Pulled [[{Path(rel).stem}]] (`{rel}`) from shared patterns repository."
+            for rel in pulled_files
+        ),
+    ]
+    _prepend_log_entry(repo_root / "log.md", entry_lines, day_str=day_str)
 
 
 def init_patterns_repo(target_dir: Path, init_git: bool = True):

@@ -588,6 +588,15 @@ class TestV110Features(unittest.TestCase):
         raw_before = raw_p.read_bytes()
         skill_before = skill_p.read_bytes()
 
+        # Backdate log.md so apply_dedup_manifest exercises multi-day newest-first ordering
+        import datetime as _dt
+        today_iso = _dt.date.today().isoformat()
+        log_p = vault / "log.md"
+        log_p.write_text(
+            log_p.read_text(encoding="utf-8").replace(f"## {today_iso}", "## 2026-01-01"),
+            encoding="utf-8",
+        )
+
         manifest_path = self.tmp_dir / "dedup_manifest.json"
         with contextlib.redirect_stdout(io.StringIO()):
             rc_gen = _run_vault_lint_cli([str(vault), "--dedup-manifest", str(manifest_path), "--json"])
@@ -636,8 +645,21 @@ class TestV110Features(unittest.TestCase):
         caller_txt = caller_p.read_text(encoding="utf-8")
         self.assertIn("[[Vector Search|VSE]]", caller_txt)
         self.assertIn("`[[Vector Search Engine]]`", caller_txt)
-        self.assertIn("## [", (vault / "log.md").read_text(encoding="utf-8"))
-        self.assertIn("dedup |", (vault / "log.md").read_text(encoding="utf-8"))
+        log_after = log_p.read_text(encoding="utf-8")
+        self.assertIn(f"## {today_iso}", log_after)
+        self.assertNotIn(f"## [{today_iso}]", log_after)
+        self.assertIn("**dedup** |", log_after)
+        self.assertLess(
+            log_after.index("Chronological audit log"),
+            log_after.index(f"## {today_iso}"),
+        )
+        self.assertLess(
+            log_after.index(f"## {today_iso}"),
+            log_after.index("## 2026-01-01"),
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            lint_after = vault_lint.run_vault_lint(vault, strict=True, as_json=False)
+        self.assertEqual(lint_after["workspace_profile_warnings"], [])
 
         # Protected files remain byte-for-byte untouched
         self.assertEqual(source_p.read_bytes(), src_before)

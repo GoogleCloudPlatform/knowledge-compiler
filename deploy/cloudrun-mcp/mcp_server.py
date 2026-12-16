@@ -56,7 +56,12 @@ for _p in (str(DEPLOY_DIR), str(SCRIPTS_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from okf import derive_trust_tier, parse_frontmatter, split_frontmatter  # noqa: E402
+from okf import (  # noqa: E402
+    derive_trust_tier,
+    parse_frontmatter,
+    prepend_log_entry,
+    split_frontmatter,
+)
 from storage_backend import (  # noqa: E402
     ConcurrencyConflictError,
     GcsTenantVaultStore,
@@ -331,29 +336,13 @@ def _prepend_log_entry(
         f"- **{action}** | {_clean_table_cell(title, max_len=220)} "
         f"([{rel_path}]({encoded_href}), by {caller})"
     )
-
-    raw = log_text.strip()
-    if not raw:
-        return (
-            "# Vault Activity Log\n\n"
-            "Chronological audit log of vault operations.\n\n"
-            f"## {today}\n"
-            f"{bullet}\n"
-        )
-
-    lines = log_text.splitlines()
-    today_heading = f"## {today}"
-    for idx, line in enumerate(lines):
-        if line.strip() == today_heading:
-            lines.insert(idx + 1, bullet)
-            return "\n".join(lines).rstrip("\n") + "\n"
-
-    for idx, line in enumerate(lines):
-        if line.startswith("## "):
-            lines[idx:idx] = [today_heading, bullet, ""]
-            return "\n".join(lines).rstrip("\n") + "\n"
-
-    return log_text.rstrip("\n") + f"\n\n{today_heading}\n{bullet}\n"
+    return prepend_log_entry(
+        log_text,
+        [bullet],
+        day_str=today,
+        default_title="Vault Activity Log",
+        default_subtitle="Chronological audit log of vault operations.",
+    )
 
 
 class CompilerJobRunner(Protocol):
