@@ -55,7 +55,7 @@ Triggered during:
 │                                ▼                                            │
 │  [Step 4: Atomic Apply with SHA-256 CAS (--apply)]                          │
 │  • Verify pre-write SHA-256 hashes (exit code 2 on concurrent modification) │
-│  • Write temp + fsync + os.replace atomically; append audit entry to log.md │
+│  • Write temp + fsync + os.replace; prepend newest-first entry to log.md    │
 │                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```

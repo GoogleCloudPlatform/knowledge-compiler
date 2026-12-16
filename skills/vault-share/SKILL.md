@@ -47,7 +47,7 @@ The sharing engine (`sync-patterns`) strictly enforces:
 │  [Step 3: Target Repository Sync & Strict Sanitize Gate]                    │
 │  Write to `shared-okf-patterns/wiki/concepts/` or `wiki/patterns/`          │
 │  Run `sanitize_check.py --fix --strict` (0 DLP leaks, 0 broken wikilinks)   │
-│  Update `index.md` catalog and append entry to `log.md`                     │
+│  Update `index.md` catalog and prepend entry to `log.md`                    │
 │                                │                                            │
 │                                ▼                                            │
 │  [Step 4: PR or Direct Commit]                                              │
