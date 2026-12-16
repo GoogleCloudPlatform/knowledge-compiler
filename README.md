@@ -12,6 +12,7 @@
 <p>
   <a href="https://googlecloudplatform.github.io/knowledge-compiler/"><strong>Live 3D Demo &#8599;</strong></a> &middot;
   <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/releases"><strong>v1.4.4</strong></a> &middot;
+  <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/discussions"><strong>Discussions</strong></a> &middot;
   <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/actions/workflows/ci.yml"><strong>CI</strong></a> &middot;
   <a href="https://github.com/open-knowledge-format/open-knowledge-format"><strong>OKF v0.3 Strict</strong></a> &middot;
   <a href="https://okf.md/tools/#knowledge-compiler"><strong>okf.md</strong></a> &middot;
@@ -34,7 +35,13 @@
 
 <br />
 
-![Compile Once into OKF v0.3, Consume Anywhere](assets/okf-ecosystem-flow.svg)
+<div align="center">
+
+[![Knowledge Compiler Starter Vault Demo — Query with 1-Hop Graph Boost, Live 3D WebGL Graph & Reader, Self-Healing Write-Correctness, and Strict OKF v0.3 Audit](assets/starter-vault-demo.gif)](https://googlecloudplatform.github.io/knowledge-compiler/demo.html)
+
+<sub><em>Recorded directly against <code>examples/starter-vault/</code> &mdash; <a href="https://googlecloudplatform.github.io/knowledge-compiler/demo.html">click to explore the live interactive 3D Starter Vault in your browser &#8599;</a></em></sub>
+
+</div>
 
 ---
 
@@ -115,6 +122,8 @@ vault-hooks enable
 ---
 
 ## Compile Once, Consume Anywhere
+
+![Compile Once into OKF v0.3, Consume Anywhere](assets/okf-ecosystem-flow.svg)
 
 Under the hood, **Knowledge Compiler** implements Google Cloud's [**Open Knowledge Format (`OKF v0.3`)**](https://github.com/open-knowledge-format/open-knowledge-format) (with full `OKF v0.2` backward compatibility) and Andrej Karpathy's compiled LLM-Wiki pattern. Agents scan a `~500`-token root `index.md` and follow 1-hop / 2-hop links instead of saturating context windows, preserving Markdown tables, inline Mermaid diagrams, footnote citations, verification freshness (`verified[].at >= generated.at`), and deprecation chains (`status: deprecated` + `superseded_by`), while passing upstream `open-knowledge-format` `validate.py --strict` with **`0 errors, 0 warnings, 0 info`**:
 
@@ -272,7 +281,8 @@ See [`deploy/cloudrun-mcp/README.md`](deploy/cloudrun-mcp/README.md) and [`deplo
 ### **v1.4.4** (`Latest`)
 - **OKF v0.3 §9 Newest-First `log.md` Conformance (`scripts/okf.py`, `scripts/sync_patterns.py`, `scripts/vault_correct.py`, `scripts/vault_lint.py`, `deploy/cloudrun-mcp/mcp_server.py`)**: Fixes `#24` by introducing a shared canonical `okf.prepend_log_entry()` helper (reusing same-day `## YYYY-MM-DD` headings with trailing-whitespace and blank-line tolerance, skipping CommonMark variable-length code fences, and preserving UTF-8 BOM, CRLF, and optional legacy frontmatter) and routing `vault-sync-patterns share`/`pull`, `vault-correct --apply`, `vault-lint --apply-manifest`, and the Cloud Run MCP server through it so multi-day operations always pass `vault-lint --strict` (while preserving legacy `OKF v0.2` behavior on v0.2 vaults).
 - **OKF v0.3 Verification Invalidation & `%20` Stale-Synthesis Detection (`scripts/okf.py`, `scripts/vault_correct.py`, `scripts/vault_lint.py`, `skills/vault-correct/SKILL.md`)**: Adds `okf.bump_generated_at_in_yaml()` (supporting block, inline flow, missing, and null `generated:` mappings) so `vault-correct --apply` bumps `generated.at` in place to UTC RFC 3339 (with a same-second collision guard against `verified[].at`) without appending bare `updated:`, ensuring edited `human-reviewed` notes surface in `stale_verification_notes`; updates `vault_lint._detect_stale_syntheses()` to decode RFC 3986 `%20`-encoded relative Markdown links and fall back to `generated.at`.
-- **Regression Tests & CI Maintenance (`tests/`, `.github/workflows/ci.yml`)**: Adds multi-day `share`/`pull`, `vault-correct`, `vault-lint`, and Cloud Run MCP delegation tests (verified both with PyYAML and pure-stdlib fallback) and bumps `astral-sh/setup-uv` to `v10.4.2` (`#23`).
+- **Skill Prompts, Protocol Docs & Guard Tests Aligned to OKF v0.3 `log.md` (`skills/**/SKILL.md`, `skills/ingest/references/compiler_protocol.md`, `tests/test_skill_log_format.py`)**: Updates all agent-facing skill instructions and protocol docs to prepend `- **<op>** | ...` bullets under today's newest-first `## YYYY-MM-DD` heading (qualifying legacy `## [YYYY-MM-DD]` strictly as v0.2 fallback) and adds `tests/test_skill_log_format.py` to prevent future drift (`#27`).
+- **Regression Tests & CI Maintenance (`tests/`, `.github/workflows/ci.yml`)**: Adds multi-day `share`/`pull`, `vault-correct`, `vault-lint`, skill log format, and Cloud Run MCP delegation tests (verified both with PyYAML and pure-stdlib fallback) and bumps `astral-sh/setup-uv` to `v10.4.2` (`#23`).
 
 <details>
 <summary><strong>Previous Releases (v1.4.3 &ndash; v1.0.0)</strong></summary>
