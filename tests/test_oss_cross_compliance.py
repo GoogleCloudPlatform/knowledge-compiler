@@ -61,6 +61,11 @@ _STRICT_1P_PRIVACY_PREFIXES = (
     "STABILITY.md",
     "SECURITY.md",
 )
+_ALLOWED_BINARY_IMAGE_SIGNATURES: dict[str, tuple[bytes, ...]] = {
+    ".gif": (b"GIF87a", b"GIF89a"),
+    ".png": (b"\x89PNG\r\n\x1a\n",),
+}
+_ALLOWED_BINARY_IMAGE_PREFIXES = ("assets/", ".github/assets/", "docs/assets/")
 
 
 def _iter_repo_files(root_dir: Path) -> list[Path]:
@@ -169,6 +174,14 @@ def audit_tree_compliance(root_dir: Path, *, strict_mode: bool) -> list[str]:
             continue
 
         raw = fpath.read_bytes()
+        img_sigs = _ALLOWED_BINARY_IMAGE_SIGNATURES.get(fpath.suffix.lower())
+        if img_sigs and rel.startswith(_ALLOWED_BINARY_IMAGE_PREFIXES):
+            if not any(raw.startswith(sig) for sig in img_sigs):
+                violations.append(
+                    f"{rel}: invalid image magic bytes for {fpath.suffix.lower()}."
+                )
+            continue
+
         if b"\r\n" in raw:
             violations.append(f"{rel}: CRLF line endings found (LF required).")
 
