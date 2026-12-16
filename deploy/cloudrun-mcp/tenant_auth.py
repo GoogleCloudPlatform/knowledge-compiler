@@ -457,7 +457,7 @@ class TenantAuthenticator:
             headers={
                 "Authorization": f"Bearer {access_token}",
                 "Accept": "application/json",
-                "User-Agent": "knowledge-compiler-mcp/1.4.3",
+                "User-Agent": "knowledge-compiler-mcp/1.4.4",
             },
             method="GET",
         )

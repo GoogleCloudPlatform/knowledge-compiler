@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
 SERVER_NAME = "knowledge-compiler"
-SERVER_VERSION = "1.4.3"
+SERVER_VERSION = "1.4.4"
 INDEX_RESOURCE_URI = "okf://vault/index.md"
 MAX_NOTE_BYTES = 1_048_576
 _ALLOWED_ROOT_FILES = frozenset({"index.md", "log.md", "purpose.md", "README.md"})
