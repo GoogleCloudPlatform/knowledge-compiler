@@ -921,8 +921,8 @@ limitations under the License.
               </div>
               <div class="agent-cmd-row">
                 <div class="agent-cmd-meta">
-                  <div class="agent-cmd-label">Cursor &middot; Copilot &middot; Codex &middot; OpenCode<span class="agent-cmd-hint">agentskills.io &middot; ~/.agents/skills/</span></div>
-                  <pre class="agent-cmd-code"><code>npx skills add GoogleCloudPlatform/knowledge-compiler</code></pre>
+                  <div class="agent-cmd-label">Cursor &middot; Copilot &middot; Codex &middot; OpenCode<span class="agent-cmd-hint">agentskills.io &middot; All 10 skills &middot; ~/.agents/skills/</span></div>
+                  <pre class="agent-cmd-code"><code>npx skills add GoogleCloudPlatform/knowledge-compiler -g</code></pre>
                 </div>
                 <button class="copy-btn row-copy-btn" type="button">Copy</button>
               </div>
@@ -936,15 +936,15 @@ limitations under the License.
               </div>
               <div class="agent-cmd-row">
                 <div class="agent-cmd-meta">
-                  <div class="agent-cmd-label">Hermes Agent<span class="agent-cmd-hint">GitHub direct &middot; ~/.hermes/skills/</span></div>
-                  <pre class="agent-cmd-code"><code>hermes skills install GoogleCloudPlatform/knowledge-compiler/skills/&lt;skill&gt;</code></pre>
+                  <div class="agent-cmd-label">Hermes Agent<span class="agent-cmd-hint">All 10 skills &middot; ~/.hermes/skills/ (or hermes skills tap add)</span></div>
+                  <pre class="agent-cmd-code"><code>npx skills add GoogleCloudPlatform/knowledge-compiler -g -a hermes-agent</code></pre>
                 </div>
                 <button class="copy-btn row-copy-btn" type="button">Copy</button>
               </div>
               <div class="agent-cmd-row">
                 <div class="agent-cmd-meta">
-                  <div class="agent-cmd-label">OpenClaw<span class="agent-cmd-hint">GitHub direct &middot; ~/.openclaw/skills/ (or npx skills add)</span></div>
-                  <pre class="agent-cmd-code"><code>openclaw skills install git:GoogleCloudPlatform/knowledge-compiler@main --global</code></pre>
+                  <div class="agent-cmd-label">OpenClaw<span class="agent-cmd-hint">All 10 skills &middot; ~/.openclaw/skills/ (also reads ~/.agents/skills/)</span></div>
+                  <pre class="agent-cmd-code"><code>npx skills add GoogleCloudPlatform/knowledge-compiler -g -a openclaw</code></pre>
                 </div>
                 <button class="copy-btn row-copy-btn" type="button">Copy</button>
               </div>
