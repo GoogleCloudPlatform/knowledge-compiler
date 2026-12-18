@@ -76,14 +76,14 @@ In the **Antigravity App** or **Antigravity for IDEs**, run `/plugin` or ask the
 
 ### Option 2: Other AI Coding Agents (Gemini CLI, Claude Code, Cursor, Copilot, Codex, OpenCode, Hermes &amp; OpenClaw)
 
-The repository also ships native manifests (`gemini-extension.json`, `.claude-plugin/`, and root `skills/<name>/SKILL.md`) so every other major agent installs cleanly in one step:
+The repository also ships `gemini-extension.json` and standard open `skills/<name>/SKILL.md` (`agentskills.io`) bundles so every other major agent installs cleanly in one command:
 
 <!-- mdformat off -->
 | AI Coding Agent | Native Install Command | What You Get |
 | :--- | :--- | :--- |
 | **Gemini CLI** | `gemini extensions install https://github.com/GoogleCloudPlatform/knowledge-compiler` | All 10 skills + `rules/AGENTS.md` context loaded automatically (or `gemini skills install https://github.com/GoogleCloudPlatform/knowledge-compiler --path skills` for skills only) |
 | **Cursor, Copilot, Codex, OpenCode &amp; `agentskills.io`** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g` | Installs all 10 `SKILL.md` workflows globally into `~/.agents/skills/` |
-| **Claude Code** | `/plugin marketplace add GoogleCloudPlatform/knowledge-compiler`<br>`/plugin install knowledge-compiler@knowledge-compiler` | Installs all 10 skills natively via `.claude-plugin/` (or `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a claude-code`) |
+| **Claude Code** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a claude-code` | Installs all 10 `SKILL.md` workflows globally into `~/.claude/skills/` |
 | **Hermes Agent** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a hermes-agent` | Installs all 10 skills globally into `~/.hermes/skills/` (or `hermes skills tap add GoogleCloudPlatform/knowledge-compiler` for Hermes Hub) |
 | **OpenClaw** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a openclaw` | Installs all 10 skills globally into `~/.openclaw/skills/` (OpenClaw also reads `~/.agents/skills/` automatically) |
 <!-- mdformat on -->
@@ -155,7 +155,7 @@ Under the hood, **Knowledge Compiler** implements Google Cloud's [**Open Knowled
 | Consumer | What Works Out of the Box |
 | :--- | :--- |
 | **Generic OKF v0.3 Consumers** (`validate.py`, `okf-consume`, `viz.html`, CI) | Sees the complete link graph (`bundle_root: "."`, RFC 3986 relative `.md` links, frontmatter-free `wiki/**/index.md` catalogs, `x-kc-*` §4.1 extensions, and fail-closed staleness). |
-| **AI Coding Agents** (Antigravity, Gemini CLI, Claude Code, Cursor, Copilot, Codex, OpenCode, Hermes, OpenClaw) | Native `plugin.json`, `gemini-extension.json`, `.claude-plugin/`, and **10 portable `SKILL.md` workflows** + `rules/AGENTS.md` guidelines. |
+| **AI Coding Agents** (Antigravity, Gemini CLI, Claude Code, Cursor, Copilot, Codex, OpenCode, Hermes, OpenClaw) | Native `plugin.json`, `gemini-extension.json`, and **10 portable `SKILL.md` workflows** (`agentskills.io`) + `rules/AGENTS.md` guidelines. |
 | **Built-In 60 FPS WebGL Workbench** (`vault-graph`, `127.0.0.1:8765`) | Zero-CDN 3D Orbit & 2D Force graph, `WASD` camera flight, inline SVG Mermaid & GFM table Reader, in-memory BM25 Search Hub, and 1-click standalone HTML export. |
 | **Obsidian & GitHub** | Every inter-note link clicks straight through natively on GitHub and inside Obsidian, while remaining 100% backward-compatible with Obsidian `[[wikilinks]]` and OKF v0.2 vaults. |
 <!-- mdformat on -->
@@ -218,7 +218,7 @@ Use **Knowledge Compiler** through slash commands inside your AI coding agent or
 | **Antigravity (CLI, App &amp; IDEs)** | `agy plugin install https://github.com/GoogleCloudPlatform/knowledge-compiler` (or `/plugin`) | All 10 slash-command skills, workspace rule, opt-in hooks, and 3D WebGL Graph side pane |
 | **Gemini CLI** | `gemini extensions install https://github.com/GoogleCloudPlatform/knowledge-compiler` (or `kc-install-plugin --agents gemini`) | All 10 `SKILL.md` bundles + `rules/AGENTS.md` context |
 | **Cursor, Copilot, Codex &amp; OpenCode** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g` (or `kc-install-plugin --agents cursor`) | All 10 `SKILL.md` workflows in `~/.agents/skills/` + optional `vault-*` CLI |
-| **Claude Code** | `/plugin marketplace add GoogleCloudPlatform/knowledge-compiler` + `/plugin install knowledge-compiler@knowledge-compiler` (or `kc-install-plugin --agents claude`) | All 10 `SKILL.md` workflows via `.claude-plugin/` or `~/.claude/skills/` |
+| **Claude Code** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a claude-code` (or `kc-install-plugin --agents claude`) | All 10 portable `SKILL.md` bundles in `~/.claude/skills/` |
 | **Hermes Agent** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a hermes-agent` (or `hermes skills tap add GoogleCloudPlatform/knowledge-compiler`) | All 10 portable `SKILL.md` bundles in `~/.hermes/skills/` |
 | **OpenClaw** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a openclaw` (or `kc-install-plugin --agents openclaw`) | All 10 portable `SKILL.md` bundles in `~/.openclaw/skills/` (or `~/.agents/skills/`) |
 | **Standalone CLI &amp; CI Pipelines** | `python3 -m pip install -e ".[extract]"` (+ `kc-install-plugin --agents all`) | Deterministic `vault-lint --strict --json`, `vault-query`, `vault-correct`, `vault-graph --export`, and universal skill sync |
@@ -307,7 +307,7 @@ See [`deploy/cloudrun-mcp/README.md`](deploy/cloudrun-mcp/README.md) and [`deplo
 ## Release History
 
 ### **v1.4.5** (`Latest`)
-- **Universal Multi-Agent Manifests & Cross-Agent Installer (`gemini-extension.json`, `.claude-plugin/`, `scripts/install_plugin.py`, `skills/*/SKILL.md`)**: Fixes `kc-install-plugin` to target `~/.gemini/config/plugins/knowledge-compiler` (replacing the stale `~/.agent/plugins` path), ships native `gemini-extension.json` and `.claude-plugin/{plugin,marketplace}.json` manifests alongside root `plugin.json` and `skills/`, adds cross-agent script-resolution guidance to exported `SKILL.md` workflows, and upgrades `kc-install-plugin` (`--agents auto|all|none|<list>`) to auto-detect and symlink portable skills across Antigravity, Gemini CLI, Claude Code (`~/.claude/skills/`), Cursor, GitHub Copilot, OpenAI Codex, OpenCode (`~/.agents/skills/`), Hermes Agent (`~/.hermes/skills/`), and OpenClaw (`~/.openclaw/skills/`) with Windows NTFS junction / copy fallback and live/dangling symlink & junction non-clobber protection.
+- **Universal Multi-Agent Packaging & Cross-Agent Installer (`gemini-extension.json`, `scripts/install_plugin.py`, `skills/*/SKILL.md`)**: Fixes `kc-install-plugin` to target `~/.gemini/config/plugins/knowledge-compiler` (replacing the stale `~/.agent/plugins` path), ships native `gemini-extension.json` alongside root `plugin.json` and open `skills/` (`agentskills.io`), adds cross-agent script-resolution guidance to exported `SKILL.md` workflows, and upgrades `kc-install-plugin` (`--agents auto|all|none|<list>`) to auto-detect and symlink portable skills across Antigravity, Gemini CLI, Claude Code (`~/.claude/skills/`), Cursor, GitHub Copilot, OpenAI Codex, OpenCode (`~/.agents/skills/`), Hermes Agent (`~/.hermes/skills/`), and OpenClaw (`~/.openclaw/skills/`) with Windows NTFS junction / copy fallback and live/dangling symlink & junction non-clobber protection.
 - **Installed-Plugin `vault-hooks` Resolution (`scripts/vault_hooks.py`)**: Updates `resolve_plugin_dir()` to prefer an installed non-symlink `~/.gemini/config/plugins/knowledge-compiler` directory (containing `hooks.json` or `plugin.json`) before falling back to the repository checkout, so running `vault-hooks enable` from a Git clone activates hooks in the live plugin without dirtying tracked repo files.
 - **Multi-Agent Quick Start & GitHub Pages Polish (`README.md`, `docs/index.html`)**: Keeps 1-command Antigravity install (`agy plugin install`) prominent as Option 1 / Tab 1, adds native install commands and per-agent 1-click Copy rows on GitHub Pages covering Gemini CLI, Cursor, Copilot, Codex, OpenCode, Claude Code, Hermes Agent, and OpenClaw, and uses PEP 508 URL syntax for optional CLI installs.
 
