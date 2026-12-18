@@ -56,13 +56,35 @@ HOOK_GROUPS: dict[str, tuple[str, ...]] = {
 }
 
 
-def resolve_plugin_dir(plugin_dir: str | Path | None = None) -> Path:
-    """Resolve the active Knowledge Compiler plugin directory."""
+def resolve_plugin_dir(
+    plugin_dir: str | Path | None = None,
+    home_dir: str | Path | None = None,
+) -> Path:
+    """Resolve the active Knowledge Compiler plugin directory.
+
+    Prefers explicit `plugin_dir`, then `KC_PLUGIN_DIR`, then an installed
+    global plugin under `~/.gemini/config/plugins/knowledge-compiler`
+    containing `hooks.json` or `plugin.json`, falling back to the script's
+    parent directory.
+    """
     if plugin_dir is not None:
         return Path(plugin_dir).expanduser().resolve()
     env_dir = (os.environ.get("KC_PLUGIN_DIR") or "").strip()
     if env_dir:
         return Path(env_dir).expanduser().resolve()
+    home = (
+        Path(home_dir).expanduser().resolve()
+        if home_dir is not None
+        else Path.home().expanduser().resolve()
+    )
+    global_plugin_dir = home / ".gemini" / "config" / "plugins" / "knowledge-compiler"
+    if global_plugin_dir.is_dir() and not global_plugin_dir.is_symlink():
+        hooks_candidate = global_plugin_dir / "hooks.json"
+        manifest_candidate = global_plugin_dir / "plugin.json"
+        has_hooks = hooks_candidate.is_file() and not hooks_candidate.is_symlink()
+        has_manifest = manifest_candidate.is_file() and not manifest_candidate.is_symlink()
+        if has_hooks or has_manifest:
+            return global_plugin_dir.resolve()
     return Path(__file__).resolve().parent.parent
 
 
@@ -221,7 +243,7 @@ def get_hooks_status(
     vault_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Return effective status of all Knowledge Compiler lifecycle hooks."""
-    p_dir = resolve_plugin_dir(plugin_dir)
+    p_dir = resolve_plugin_dir(plugin_dir, home_dir=home_dir)
     u_dir = resolve_user_config_dir(config_dir=config_dir, home_dir=home_dir)
     plugin_hooks_file = p_dir / "hooks.json"
     user_hooks_file = u_dir / "hooks.json"
@@ -314,7 +336,7 @@ def set_hooks_state(
 
     enable_flag = action == "enable"
     selected_ids = HOOK_GROUPS[hooks_group]
-    p_dir = resolve_plugin_dir(plugin_dir)
+    p_dir = resolve_plugin_dir(plugin_dir, home_dir=home_dir)
     u_dir = resolve_user_config_dir(config_dir=config_dir, home_dir=home_dir)
     plugin_hooks_file = p_dir / "hooks.json"
     user_hooks_file = u_dir / "hooks.json"

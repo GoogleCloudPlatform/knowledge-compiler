@@ -12,29 +12,38 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""install_plugin.py - Global Plugin Installer for Antigravity CLI Harnesses.
+"""install_plugin.py - Universal Global Plugin & Skill Installer for AI Coding Agents.
 
-Auto-detects installed CLI harnesses on the workstation and installs the
-Knowledge Compiler plugin (`plugin.json`, `hooks.json`, `rules/AGENTS.md`,
-`skills/`, and `scripts/`) into the global plugin directory.
+Auto-detects installed AI coding harnesses on the workstation (Antigravity,
+Cursor, Gemini CLI, Claude Code, Codex, Copilot, OpenCode, Hermes Agent, and
+OpenClaw), installs the canonical Knowledge
+Compiler plugin (`plugin.json`, `hooks.json`, `rules/AGENTS.md`, `skills/`,
+`scripts/`, and `sidecars/`) into the global plugin directory, and links
+portable `SKILL.md` bundles into detected cross-agent skill directories
+(`~/.agents/skills/`, `~/.claude/skills/`, `~/.hermes/skills/`,
+`~/.openclaw/skills/`).
 """
 from __future__ import annotations
 
 import argparse
 import copy
+import importlib
 import json
+import os
 import shutil
+import stat
 import sys
 from pathlib import Path
+from typing import Any
 
-_GLOBAL_PLUGIN_REL = ".agent/plugins/knowledge-compiler"
+_GLOBAL_PLUGIN_REL = ".gemini/config/plugins/knowledge-compiler"
 _LEGACY_HARNESS_KEY = "antigravity_cli"
 
 PLUGIN_MANIFEST = {
     "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
     "name": "knowledge-compiler",
     "displayName": "Knowledge Compiler",
-    "version": "1.4.4",
+    "version": "1.4.5",
     "description": (
         "Compile PDFs, slides, docs, and agent sessions into a local Open Knowledge Format "
         "(OKF v0.3) Markdown wiki with a 2D/3D WebGL graph and linter."
@@ -185,8 +194,46 @@ GLOBAL_HOOKS_CONFIG = {
 }
 
 
-def detect_installed_harnesses(home_dir: Path | None = None) -> dict:
-    """Detect which CLI harnesses are installed on the machine."""
+_KC_SKILL_MARKERS: tuple[str, ...] = (
+    "knowledge compiler",
+    "knowledge-compiler",
+    "vault_lint",
+    "vault-lint",
+    "vault_query",
+    "vault-query",
+    "vault_correct",
+    "vault-correct",
+    "vault_graph",
+    "vault-graph",
+    "sync_patterns",
+    "extract_source",
+    "wikiskill",
+    "okf v0.",
+    "open knowledge format",
+)
+
+_AGENT_TARGET_ALIASES: dict[str, str] = {
+    "agents": "agents",
+    "cursor": "agents",
+    "codex": "agents",
+    "gemini": "agents",
+    "gemini_cli": "agents",
+    "gemini-cli": "agents",
+    "copilot": "agents",
+    "opencode": "agents",
+    "claude": "claude",
+    "claude_code": "claude",
+    "claude-code": "claude",
+    "hermes": "hermes",
+    "openclaw": "openclaw",
+    "antigravity": "antigravity",
+    "agy": "antigravity",
+    "none": "none",
+}
+
+
+def detect_installed_harnesses(home_dir: Path | None = None) -> dict[str, Any]:
+    """Detect which AI coding agent harnesses are installed on the machine."""
     home = (home_dir or Path.home()).expanduser().resolve()
 
     legacy_candidates = [
@@ -200,16 +247,346 @@ def detect_installed_harnesses(home_dir: Path | None = None) -> dict:
         home / ".antigravitycli",
         home / ".local" / "bin" / "agy",
     ]
+    cursor_candidates = [
+        home / ".cursor",
+    ]
+    gemini_cli_candidates = [
+        home / ".gemini" / "extensions",
+        home / ".gemini" / "skills",
+        home / ".gemini" / "settings.json",
+    ]
+    claude_code_candidates = [
+        home / ".claude",
+    ]
+    codex_candidates = [
+        home / ".codex",
+    ]
+    copilot_candidates = [
+        home / ".copilot",
+    ]
+    opencode_candidates = [
+        home / ".config" / "opencode",
+        home / ".opencode",
+    ]
+    hermes_candidates = [
+        home / ".hermes",
+    ]
+    openclaw_candidates = [
+        home / ".openclaw",
+    ]
+    agents_std_candidates = [
+        home / ".agents" / "skills",
+    ]
 
     legacy_found = [str(p) for p in legacy_candidates if p.exists()]
     antigravity_found = [str(p) for p in antigravity_candidates if p.exists()]
+    cursor_found = [str(p) for p in cursor_candidates if p.exists()]
+    gemini_cli_found = [str(p) for p in gemini_cli_candidates if p.exists()]
+    claude_code_found = [str(p) for p in claude_code_candidates if p.exists()]
+    codex_found = [str(p) for p in codex_candidates if p.exists()]
+    copilot_found = [str(p) for p in copilot_candidates if p.exists()]
+    opencode_found = [str(p) for p in opencode_candidates if p.exists()]
+    hermes_found = [str(p) for p in hermes_candidates if p.exists()]
+    openclaw_found = [str(p) for p in openclaw_candidates if p.exists()]
+    agents_std_found = [str(p) for p in agents_std_candidates if p.exists()]
+
+    detected_agents: list[str] = []
+    for key, found in (
+        ("antigravity", antigravity_found),
+        ("cursor", cursor_found),
+        ("gemini_cli", gemini_cli_found),
+        ("claude_code", claude_code_found),
+        ("codex", codex_found),
+        ("copilot", copilot_found),
+        ("opencode", opencode_found),
+        ("hermes", hermes_found),
+        ("openclaw", openclaw_found),
+    ):
+        if found:
+            detected_agents.append(key)
 
     return {
         _LEGACY_HARNESS_KEY: len(legacy_found) > 0,
         "antigravity": len(antigravity_found) > 0,
+        "cursor": len(cursor_found) > 0,
+        "gemini_cli": len(gemini_cli_found) > 0,
+        "claude_code": len(claude_code_found) > 0,
+        "codex": len(codex_found) > 0,
+        "copilot": len(copilot_found) > 0,
+        "opencode": len(opencode_found) > 0,
+        "hermes": len(hermes_found) > 0,
+        "openclaw": len(openclaw_found) > 0,
+        "agents_standard": len(agents_std_found) > 0,
         f"{_LEGACY_HARNESS_KEY}_paths": legacy_found,
         "antigravity_paths": antigravity_found,
+        "cursor_paths": cursor_found,
+        "gemini_cli_paths": gemini_cli_found,
+        "claude_code_paths": claude_code_found,
+        "codex_paths": codex_found,
+        "copilot_paths": copilot_found,
+        "opencode_paths": opencode_found,
+        "hermes_paths": hermes_found,
+        "openclaw_paths": openclaw_found,
+        "agents_standard_paths": agents_std_found,
+        "detected_agents": detected_agents,
         "global_plugin_root": str(home / _GLOBAL_PLUGIN_REL),
+    }
+
+
+def _is_kc_managed_skill_dir(skill_dir: Path) -> bool:
+    """Return True if an existing skill dir belongs to Knowledge Compiler."""
+    skill_md = skill_dir / "SKILL.md"
+    if not skill_md.is_file() or skill_md.is_symlink():
+        return False
+    try:
+        lower_text = skill_md.read_text(encoding="utf-8", errors="ignore").lower()
+    except OSError:
+        return False
+    return any(marker in lower_text for marker in _KC_SKILL_MARKERS)
+
+
+def _discover_skill_folders(skills_src: Path) -> list[Path]:
+    """Return valid skill directories under skills_src containing SKILL.md."""
+    if not skills_src.is_dir():
+        return []
+    folders: list[Path] = []
+    for skill_folder in sorted(skills_src.iterdir()):
+        if not skill_folder.is_dir() or not (skill_folder / "SKILL.md").is_file():
+            continue
+        # Skip internal duplicate wrapper if 'ingest' is already present
+        if (
+            skill_folder.name == "knowledge-compiler"
+            and (skills_src / "ingest").is_dir()
+        ):
+            continue
+        folders.append(skill_folder)
+    return folders
+
+
+def _resolve_agent_skill_dirs(
+    home_resolved: Path,
+    detection: dict[str, Any],
+    agents: str | list[str] | tuple[str, ...] | None,
+) -> list[Path]:
+    """Determine cross-agent global skill directories to populate alongside the plugin dir."""
+    if agents is None:
+        tokens = ["auto"]
+    elif isinstance(agents, str):
+        tokens = [tok.strip().lower() for tok in agents.split(",") if tok.strip()]
+        if not tokens:
+            tokens = ["auto"]
+    else:
+        tokens = [str(tok).strip().lower() for tok in agents if str(tok).strip()]
+        if not tokens:
+            tokens = ["auto"]
+
+    buckets: list[str] = []
+    for tok in tokens:
+        if tok == "all":
+            for b in ("agents", "claude", "hermes", "openclaw"):
+                if b not in buckets:
+                    buckets.append(b)
+            continue
+        if tok == "auto":
+            if any(
+                detection.get(k)
+                for k in (
+                    "cursor",
+                    "gemini_cli",
+                    "codex",
+                    "copilot",
+                    "opencode",
+                    "agents_standard",
+                )
+            ):
+                if "agents" not in buckets:
+                    buckets.append("agents")
+            if detection.get("claude_code") and "claude" not in buckets:
+                buckets.append("claude")
+            if detection.get("hermes") and "hermes" not in buckets:
+                buckets.append("hermes")
+            if detection.get("openclaw") and "openclaw" not in buckets:
+                buckets.append("openclaw")
+            continue
+        mapped = _AGENT_TARGET_ALIASES.get(tok)
+        if mapped is None:
+            valid = ", ".join(sorted({"auto", "all", *_AGENT_TARGET_ALIASES.keys()}))
+            raise ValueError(f"Unsupported --agents target {tok!r}. Expected one of: {valid}")
+        if mapped in ("agents", "claude", "hermes", "openclaw") and mapped not in buckets:
+            buckets.append(mapped)
+
+    dir_map = {
+        "agents": home_resolved / ".agents" / "skills",
+        "claude": home_resolved / ".claude" / "skills",
+        "hermes": home_resolved / ".hermes" / "skills",
+        "openclaw": home_resolved / ".openclaw" / "skills",
+    }
+    return [dir_map[b] for b in buckets]
+
+
+def _is_junction(path: Path) -> bool:
+    """Return True if path is a Windows NTFS directory junction."""
+    isjunction = getattr(os.path, "isjunction", None)
+    if callable(isjunction):
+        try:
+            return bool(isjunction(path))
+        except OSError:
+            return False
+    if sys.platform != "win32":
+        return False
+    try:
+        st = os.lstat(path)
+        reparse_tag = getattr(st, "st_reparse_tag", 0)
+        mount_tag = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
+        if reparse_tag:
+            return bool(reparse_tag == mount_tag)
+        file_attrs = getattr(st, "st_file_attributes", 0)
+        reparse_attr = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+        return bool(file_attrs & reparse_attr) and not path.is_symlink()
+    except OSError:
+        return False
+
+
+def _unlink_link_or_junction(path: Path) -> None:
+    """Remove a symlink or Windows NTFS directory junction without touching its target."""
+    if _is_junction(path):
+        os.rmdir(path)
+        return
+    try:
+        path.unlink()
+    except (PermissionError, IsADirectoryError):
+        if sys.platform == "win32":
+            os.rmdir(path)
+        else:
+            raise
+
+
+def _create_windows_junction(src: Path, dst: Path) -> bool:
+    """Create an unprivileged NTFS directory junction on Windows via _winapi."""
+    if sys.platform != "win32":
+        return False
+    try:
+        winapi_mod = importlib.import_module("_winapi")
+        create_fn: Any = getattr(winapi_mod, "CreateJunction", None)
+        if not callable(create_fn):
+            return False
+        create_fn(str(src), str(dst))
+        return True
+    except (ImportError, OSError):
+        return False
+
+
+def _sync_skills_to_agent_dir(
+    plugin_skills_dir: Path,
+    target_skills_dir: Path,
+    skill_names: list[str],
+    *,
+    prefer_symlink: bool = True,
+) -> dict[str, Any]:
+    """Link (symlink, Windows NTFS junction, or copy fallback) skills into an agent skills dir.
+
+    On POSIX (and Windows with Developer Mode), symlinks keep a single source of truth
+    inside `plugin_skills_dir` and allow Antigravity to deduplicate `~/.agents/skills/<name>`
+    against the canonical plugin skill via canonical path resolution (`sameFile`). On
+    Windows without symlink privileges, falls back to an unprivileged NTFS directory
+    junction (`_winapi.CreateJunction`) before copying, keeping one source of truth on
+    disk while avoiding duplicate skill entries in Antigravity. Unrelated user-owned
+    directories, symlinks, and junctions with matching names are preserved.
+    """
+    target_skills_dir.mkdir(parents=True, exist_ok=True)
+    synced: list[str] = []
+    skipped_conflicts: list[str] = []
+    modes_used: set[str] = set()
+
+    for skill_name in skill_names:
+        src_skill = (plugin_skills_dir / skill_name).resolve()
+        if not src_skill.is_dir():
+            continue
+        dst_skill = target_skills_dir / skill_name
+
+        is_junc = _is_junction(dst_skill)
+        if dst_skill.is_symlink() or is_junc:
+            try:
+                resolved = dst_skill.resolve()
+                if is_junc and resolved == dst_skill:
+                    raw_link = os.readlink(dst_skill)
+                    for pfx in ("\\\\?\\", "\\??\\"):
+                        if raw_link.startswith(pfx):
+                            raw_link = raw_link[len(pfx):]
+                    resolved = Path(raw_link).resolve()
+            except (OSError, RuntimeError):
+                resolved = None
+            if resolved is not None and resolved == src_skill:
+                if prefer_symlink:
+                    synced.append(skill_name)
+                    modes_used.add("junction" if is_junc else "symlink")
+                    continue
+                _unlink_link_or_junction(dst_skill)
+            elif resolved is not None and resolved.exists():
+                if resolved.is_dir() and _is_kc_managed_skill_dir(resolved):
+                    _unlink_link_or_junction(dst_skill)
+                else:
+                    skipped_conflicts.append(skill_name)
+                    continue
+            else:
+                try:
+                    raw_link = os.readlink(dst_skill)
+                except OSError:
+                    raw_link = ""
+                for pfx in ("\\\\?\\", "\\??\\"):
+                    if raw_link.startswith(pfx):
+                        raw_link = raw_link[len(pfx):]
+                raw_target = raw_link.replace("\\", "/").lower()
+                plugin_rel_lower = _GLOBAL_PLUGIN_REL.replace("\\", "/").lower()
+                plugin_slug = Path(plugin_rel_lower).name
+                if (
+                    "knowledge-compiler" in raw_target
+                    or plugin_rel_lower in raw_target
+                    or (plugin_slug and plugin_slug in raw_target)
+                ):
+                    _unlink_link_or_junction(dst_skill)
+                else:
+                    skipped_conflicts.append(skill_name)
+                    continue
+        elif dst_skill.exists():
+            if dst_skill.is_dir() and _is_kc_managed_skill_dir(dst_skill):
+                if dst_skill.resolve() == src_skill:
+                    synced.append(skill_name)
+                    modes_used.add("in-place")
+                    continue
+                shutil.rmtree(dst_skill)
+            else:
+                skipped_conflicts.append(skill_name)
+                continue
+
+        linked = False
+        if prefer_symlink:
+            try:
+                os.symlink(str(src_skill), str(dst_skill), target_is_directory=True)
+                linked = True
+                modes_used.add("symlink")
+            except OSError:
+                if sys.platform == "win32" and _create_windows_junction(
+                    src_skill, dst_skill
+                ):
+                    linked = True
+                    modes_used.add("junction")
+                else:
+                    linked = False
+        if not linked:
+            shutil.copytree(src_skill, dst_skill)
+            modes_used.add("copy")
+        synced.append(skill_name)
+
+    mode_label = (
+        sorted(modes_used)[0]
+        if len(modes_used) == 1
+        else ("+".join(sorted(modes_used)) if modes_used else "none")
+    )
+    return {
+        "mode": mode_label,
+        "skills": synced,
+        "skipped_conflicts": skipped_conflicts,
     }
 
 
@@ -220,8 +597,9 @@ def install_global_plugin(
     preserve_existing_hooks: bool = True,
     enable_hooks: str | bool | None = None,
     disable_hooks: str | bool | None = None,
+    agents: str | list[str] | tuple[str, ...] | None = None,
 ) -> dict:
-    """Install or update the global Knowledge Compiler plugin."""
+    """Install or update the global Knowledge Compiler plugin and cross-agent skills."""
     root = (repo_root or Path(__file__).resolve().parent.parent).resolve()
     detection = detect_installed_harnesses(home_dir=home_dir)
 
@@ -229,6 +607,32 @@ def install_global_plugin(
         plugin_dir = Path(detection["global_plugin_root"])
     else:
         plugin_dir = target_plugin_dir.expanduser().resolve()
+
+    skills_src = (
+        root / ".agents" / "skills"
+        if (root / ".agents" / "skills").is_dir()
+        else root / "skills"
+    )
+    skill_folders = _discover_skill_folders(skills_src)
+    if not skill_folders:
+        return {
+            "success": False,
+            "error": (
+                f"Knowledge Compiler plugin assets were not found under {root} "
+                "(expected skills/<name>/SKILL.md). Non-editable pip installs only "
+                "install the vault-* CLI tools; run kc-install-plugin from a local "
+                'editable git clone (git clone ... && python3 -m pip install -e ".[extract]" '
+                "— or py -3 on Windows) "
+                "or pass --repo-root <path-to-clone>."
+            ),
+            "plugin_dir": str(plugin_dir),
+            "detection": detection,
+            "copied_scripts": [],
+            "copied_skills": [],
+            "sidecar_installed": False,
+            "synced_agent_skill_dirs": {},
+            "hooks_status": None,
+        }
 
     plugin_dir.mkdir(parents=True, exist_ok=True)
     (plugin_dir / "logs").mkdir(parents=True, exist_ok=True)
@@ -353,30 +757,16 @@ def install_global_plugin(
             shutil.copy2(src_p, dst_p)
 
     # 5. Sync skills/
-    skills_src = (
-        root / ".agents" / "skills"
-        if (root / ".agents" / "skills").is_dir()
-        else root / "skills"
-    )
     skills_dst = plugin_dir / "skills"
     skills_dst.mkdir(parents=True, exist_ok=True)
     copied_skills: list[str] = []
 
-    if skills_src.is_dir():
-        for skill_folder in sorted(skills_src.iterdir()):
-            if not skill_folder.is_dir() or not (skill_folder / "SKILL.md").is_file():
-                continue
-            # Skip internal duplicate wrapper if 'ingest' is already present
-            if (
-                skill_folder.name == "knowledge-compiler"
-                and (skills_src / "ingest").is_dir()
-            ):
-                continue
-            target_skill = skills_dst / skill_folder.name
-            if target_skill.exists():
-                shutil.rmtree(target_skill)
-            shutil.copytree(skill_folder, target_skill)
-            copied_skills.append(skill_folder.name)
+    for skill_folder in skill_folders:
+        target_skill = skills_dst / skill_folder.name
+        if target_skill.exists():
+            shutil.rmtree(target_skill)
+        shutil.copytree(skill_folder, target_skill)
+        copied_skills.append(skill_folder.name)
 
     # 5b. Sync bundled clean-room starter vault (examples/starter-vault/) for read-only graph preview
     starter_src = root / "examples" / "starter-vault"
@@ -393,7 +783,7 @@ def install_global_plugin(
         "args": ["launcher.mjs"],
         "restart_policy": "always",
         "display_name": "Knowledge Graph",
-        "description": "Interactive 2D/3D graph of your Open Knowledge Format wiki with a 21-note sample preview, search, and Markdown reader (v1.4.4).",
+        "description": "Interactive 2D/3D graph of your Open Knowledge Format wiki with a 21-note sample preview, search, and Markdown reader (v1.4.5).",
         "has_web_ui": True,
         "ui_config": {
             "display_name": "Vault WebGL Graph",
@@ -443,25 +833,29 @@ def install_global_plugin(
     )
 
     sidecar_dir = plugin_dir / "sidecars" / "vault_graph"
-    sidecar_dir.mkdir(parents=True, exist_ok=True)
     src_sidecar_dir = root / "sidecars" / "vault_graph"
-    (sidecar_dir / "sidecar.json").write_text(
-        json.dumps(sidecar_manifest, indent=2) + "\n", encoding="utf-8"
-    )
-    src_server_py = src_sidecar_dir / "server.py"
-    srv_file = sidecar_dir / "server.py"
-    if src_server_py.is_file() and src_server_py.resolve() != srv_file.resolve():
-        shutil.copy2(src_server_py, srv_file)
-    else:
-        srv_file.write_text(sidecar_server_code, encoding="utf-8")
-    srv_file.chmod(0o750)
-    for sc_asset in ("launcher.mjs", "preload.js"):
-        src_asset = src_sidecar_dir / sc_asset
-        dst_asset = sidecar_dir / sc_asset
-        if src_asset.is_file() and src_asset.resolve() != dst_asset.resolve():
-            shutil.copy2(src_asset, dst_asset)
-        elif sc_asset == "preload.js" and not dst_asset.is_file():
-            dst_asset.write_text("window.sidecar = window.sidecar || {};\n", encoding="utf-8")
+    src_launcher = src_sidecar_dir / "launcher.mjs"
+    sidecar_installed = False
+    if src_launcher.is_file():
+        sidecar_dir.mkdir(parents=True, exist_ok=True)
+        (sidecar_dir / "sidecar.json").write_text(
+            json.dumps(sidecar_manifest, indent=2) + "\n", encoding="utf-8"
+        )
+        src_server_py = src_sidecar_dir / "server.py"
+        srv_file = sidecar_dir / "server.py"
+        if src_server_py.is_file() and src_server_py.resolve() != srv_file.resolve():
+            shutil.copy2(src_server_py, srv_file)
+        else:
+            srv_file.write_text(sidecar_server_code, encoding="utf-8")
+        srv_file.chmod(0o750)
+        for sc_asset in ("launcher.mjs", "preload.js"):
+            src_asset = src_sidecar_dir / sc_asset
+            dst_asset = sidecar_dir / sc_asset
+            if src_asset.is_file() and src_asset.resolve() != dst_asset.resolve():
+                shutil.copy2(src_asset, dst_asset)
+            elif sc_asset == "preload.js" and not dst_asset.is_file():
+                dst_asset.write_text("window.sidecar = window.sidecar || {};\n", encoding="utf-8")
+        sidecar_installed = True
 
     # Remove legacy standalone global sidecar copy so the host does not list duplicate
     # "Vault WebGL Graph" extensions (`knowledge-compiler/vault_graph` + `vault_graph`).
@@ -470,15 +864,35 @@ def install_global_plugin(
     if legacy_sidecar_dir.exists() and legacy_sidecar_dir.resolve() != sidecar_dir.resolve():
         shutil.rmtree(legacy_sidecar_dir)
 
+    # 6b. Sync portable SKILL.md bundles into cross-agent skill directories
+    # (Cursor, Gemini CLI, Codex, Copilot, OpenCode -> ~/.agents/skills;
+    # Claude Code -> ~/.claude/skills; Hermes -> ~/.hermes/skills;
+    # OpenClaw -> ~/.openclaw/skills). Skipped when --target-dir is passed without --agents.
+    synced_agent_skill_dirs: dict[str, dict[str, Any]] = {}
+    if target_plugin_dir is None or agents is not None:
+        agent_skill_dirs = _resolve_agent_skill_dirs(home_resolved, detection, agents)
+        for agent_skills_dir in agent_skill_dirs:
+            if agent_skills_dir.resolve() == skills_dst.resolve():
+                continue
+            synced_agent_skill_dirs[str(agent_skills_dir)] = _sync_skills_to_agent_dir(
+                skills_dst,
+                agent_skills_dir,
+                copied_skills,
+                prefer_symlink=True,
+            )
+
     # 7. Apply optional --enable-hooks / --disable-hooks toggle via vault_hooks
     hooks_result: dict | None = None
     _scripts_parent = str(Path(__file__).resolve().parent)
     if _scripts_parent not in sys.path:
         sys.path.insert(0, _scripts_parent)
     try:
-        import vault_hooks  # type: ignore[import-not-found]
+        from . import vault_hooks  # type: ignore[import-not-found]
     except ImportError:
-        from scripts import vault_hooks  # type: ignore[no-redef]
+        try:
+            import vault_hooks  # type: ignore[import-not-found,no-redef]
+        except ImportError:
+            from scripts import vault_hooks  # type: ignore[no-redef]
 
     if enable_hooks:
         grp = enable_hooks if isinstance(enable_hooks, str) else "all"
@@ -510,6 +924,8 @@ def install_global_plugin(
         "detection": detection,
         "copied_scripts": sorted(copied_scripts),
         "copied_skills": copied_skills,
+        "sidecar_installed": sidecar_installed,
+        "synced_agent_skill_dirs": synced_agent_skill_dirs,
         "hooks_status": hooks_result,
     }
 
@@ -542,7 +958,7 @@ def sync_repo_marketplace_bundle(repo_root: Path | None = None) -> dict:
         "args": ["launcher.mjs"],
         "restart_policy": "always",
         "display_name": "Knowledge Graph",
-        "description": "Interactive 2D/3D graph of your Open Knowledge Format wiki with a 21-note sample preview, search, and Markdown reader (v1.4.4).",
+        "description": "Interactive 2D/3D graph of your Open Knowledge Format wiki with a 21-note sample preview, search, and Markdown reader (v1.4.5).",
         "has_web_ui": True,
         "ui_config": {
             "display_name": "Vault WebGL Graph",
@@ -622,15 +1038,39 @@ def sync_repo_marketplace_bundle(repo_root: Path | None = None) -> dict:
     return {"root": str(root), "synced_skills": synced_skills}
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Install Knowledge Compiler global plugin for Antigravity CLI."
+        description=(
+            "Install Knowledge Compiler global plugin and portable skills across "
+            "Antigravity, Cursor, Gemini CLI, Claude Code, Codex, Copilot, "
+            "OpenCode, Hermes Agent, and OpenClaw."
+        )
+    )
+    parser.add_argument(
+        "--repo-root",
+        type=str,
+        default=None,
+        help=(
+            "Optional path to a local Knowledge Compiler repository clone "
+            "containing skills/ and sidecars/."
+        ),
     )
     parser.add_argument(
         "--target-dir",
         type=str,
         default=None,
-        help="Optional override directory for plugin installation.",
+        help="Optional override directory for canonical plugin installation.",
+    )
+    parser.add_argument(
+        "--agents",
+        type=str,
+        default=None,
+        help=(
+            "Cross-agent skill targets: 'auto' (default, installs for detected harnesses), "
+            "'all' (~/.agents/skills, ~/.claude/skills, ~/.hermes/skills, ~/.openclaw/skills), "
+            "'antigravity'/'none', or comma-separated list "
+            "(e.g. cursor,gemini,claude,codex,copilot,opencode,hermes,openclaw)."
+        ),
     )
     parser.add_argument(
         "--sync-repo-bundle",
@@ -654,35 +1094,62 @@ def main() -> None:
         choices=("all", "sync", "wikiskill"),
         help="Disable lifecycle hooks after installing (all, sync, or wikiskill).",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
+    repo_root = Path(args.repo_root) if args.repo_root else None
     target = Path(args.target_dir) if args.target_dir else None
     result = install_global_plugin(
+        repo_root=repo_root,
         target_plugin_dir=target,
         enable_hooks=args.enable_hooks,
         disable_hooks=args.disable_hooks,
+        agents=args.agents,
     )
+    if not result.get("success"):
+        print(
+            f"Error: {result.get('error', 'Plugin installation failed.')}",
+            file=sys.stderr,
+        )
+        return 2
     if args.sync_repo_bundle:
-        sync_repo_marketplace_bundle()
+        sync_repo_marketplace_bundle(repo_root=repo_root)
     det = result["detection"]
 
     harnesses = []
     if det.get(_LEGACY_HARNESS_KEY):
         harnesses.append("Host CLI")
-    if det["antigravity"]:
-        harnesses.append("Antigravity")
+    for key, label in (
+        ("antigravity", "Antigravity"),
+        ("cursor", "Cursor"),
+        ("gemini_cli", "Gemini CLI"),
+        ("claude_code", "Claude Code"),
+        ("codex", "Codex"),
+        ("copilot", "Copilot"),
+        ("opencode", "OpenCode"),
+        ("hermes", "Hermes"),
+        ("openclaw", "OpenClaw"),
+    ):
+        if det.get(key):
+            harnesses.append(label)
     if not harnesses:
         harnesses.append("Default (~/.gemini/config)")
 
     print("============================================================")
-    print(" Knowledge Compiler — Global Plugin Installer (v1.4.4)")
+    print(" Knowledge Compiler — Universal Plugin Installer (v1.4.5)")
     print("============================================================")
     print(f" Detected Harnesses : {', '.join(harnesses)}")
     print(f" Plugin Directory   : {result['plugin_dir']}")
     print(f" Installed Skills   : {', '.join(result['copied_skills'])}")
     print(f" Installed Scripts  : {', '.join(result['copied_scripts'])}")
+    synced_dirs = result.get("synced_agent_skill_dirs") or {}
+    if synced_dirs:
+        formatted = ", ".join(
+            f"{d} ({info['mode']})" for d, info in synced_dirs.items()
+        )
+        print(f" Agent Skill Dirs   : {formatted}")
     print("============================================================")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

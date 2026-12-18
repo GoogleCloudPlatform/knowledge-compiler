@@ -6,6 +6,8 @@ description: >-
 
 # 🧬 WikiSkill: Autonomous Agent Skill Evolution (`/wikiskill`)
 
+> **Cross-Agent CLI Resolution:** If the installed console commands (`vault-init`, `vault-extract`, `vault-lint`, `vault-correct`, `vault-query`, `vault-graph`, `vault-sync-patterns`, `vault-sanitize-check`, `vault-analyze-trace`, `vault-wikiskill-eval`, `vault-hooks`) are on `$PATH`, prefer invoking them directly (for example `vault-lint ...` instead of `python3 <plugin_dir>/scripts/vault_lint.py ...`). Otherwise, resolve `<plugin_dir>` to your installed plugin/extension root (such as `~/.gemini/config/plugins/knowledge-compiler`, `~/.gemini/extensions/knowledge-compiler`, or your cloned repository root).
+
 > **Status**: Stable in v1.1+ (see `STABILITY.md`).
 
 This skill implements the Google Research **WikiSkill** framework (Tang et al., 2026) to discover, compile, and evolve modular procedural skills (`SKILL.md`) using a **three-layer architecture**, **on-demand ReAct proposing**, and **asymmetric rollback gating**.

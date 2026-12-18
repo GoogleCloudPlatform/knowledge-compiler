@@ -6,6 +6,8 @@ description: >-
 
 # WebGL Knowledge Graph Visualizer (`/vault-graph`)
 
+> **Cross-Agent CLI Resolution:** If the installed console commands (`vault-init`, `vault-extract`, `vault-lint`, `vault-correct`, `vault-query`, `vault-graph`, `vault-sync-patterns`, `vault-sanitize-check`, `vault-analyze-trace`, `vault-wikiskill-eval`, `vault-hooks`) are on `$PATH`, prefer invoking them directly (for example `vault-lint ...` instead of `python3 <plugin_dir>/scripts/vault_lint.py ...`). Otherwise, resolve `<plugin_dir>` to your installed plugin/extension root (such as `~/.gemini/config/plugins/knowledge-compiler`, `~/.gemini/extensions/knowledge-compiler`, or your cloned repository root).
+
 You are the **Graph Engineering & Visualization Engine** for the **Knowledge Compiler**.
 When the user invokes `/vault-graph` or asks to visualize the Obsidian Vault knowledge graph in a browser or side pane, execute this workflow.
 

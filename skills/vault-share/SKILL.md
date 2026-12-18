@@ -6,6 +6,8 @@ description: >-
 
 # 🚀 Vault Pattern Sharing & Sanitization Skill (`/vault-share`)
 
+> **Cross-Agent CLI Resolution:** If the installed console commands (`vault-init`, `vault-extract`, `vault-lint`, `vault-correct`, `vault-query`, `vault-graph`, `vault-sync-patterns`, `vault-sanitize-check`, `vault-analyze-trace`, `vault-wikiskill-eval`, `vault-hooks`) are on `$PATH`, prefer invoking them directly (for example `vault-lint ...` instead of `python3 <plugin_dir>/scripts/vault_lint.py ...`). Otherwise, resolve `<plugin_dir>` to your installed plugin/extension root (such as `~/.gemini/config/plugins/knowledge-compiler`, `~/.gemini/extensions/knowledge-compiler`, or your cloned repository root).
+
 This skill enables engineers and architects to safely contribute architectural patterns and invariants from their personal **Knowledge Compiler** Obsidian Vault (`$OBSIDIAN_VAULT_PATH`, defaults to `~/ObsidianVault`) into a shared team repository (`~/shared-okf-patterns` or `$OKF_PATTERNS_PATH`), with air-gapped protection of private organization data and personal notes.
 
 ---

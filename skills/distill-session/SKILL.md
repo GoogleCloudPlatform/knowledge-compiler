@@ -6,6 +6,8 @@ description: >-
 
 # 🧠 Distill Session (Cognitive Knowledge Compilation)
 
+> **Cross-Agent CLI Resolution:** If the installed console commands (`vault-init`, `vault-extract`, `vault-lint`, `vault-correct`, `vault-query`, `vault-graph`, `vault-sync-patterns`, `vault-sanitize-check`, `vault-analyze-trace`, `vault-wikiskill-eval`, `vault-hooks`) are on `$PATH`, prefer invoking them directly (for example `vault-lint ...` instead of `python3 <plugin_dir>/scripts/vault_lint.py ...`). Otherwise, resolve `<plugin_dir>` to your installed plugin/extension root (such as `~/.gemini/config/plugins/knowledge-compiler`, `~/.gemini/extensions/knowledge-compiler`, or your cloned repository root).
+
 This skill enables Antigravity agents to retrospectively analyze the current conversation history, extract newly established architectural patterns, system discoveries, tool implementations, bug fixes, or benchmark metrics, and compile them into the persistent **Knowledge Compiler Obsidian Vault** (`$OBSIDIAN_VAULT_PATH` or `~/ObsidianVault`) following the **Open Knowledge Format (OKF v0.2)**.
 
 ```
