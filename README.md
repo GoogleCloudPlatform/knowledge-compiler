@@ -81,13 +81,15 @@ The repository also ships `gemini-extension.json` and standard open `skills/<nam
 <!-- mdformat off -->
 | AI Coding Agent | Native Install Command | What You Get |
 | :--- | :--- | :--- |
-| **Gemini CLI** | `gemini extensions install https://github.com/GoogleCloudPlatform/knowledge-compiler` | All 10 skills + `rules/AGENTS.md` context loaded automatically (or `gemini skills install https://github.com/GoogleCloudPlatform/knowledge-compiler --path skills` for skills only) |
-| **Cursor, Copilot, Codex, OpenCode &amp; `agentskills.io`** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g` | Installs all 10 `SKILL.md` workflows globally into `~/.agents/skills/` |
-| **Claude Code** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a claude-code` | Installs all 10 `SKILL.md` workflows globally into `~/.claude/skills/` |
-| **Hermes Agent** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a hermes-agent` | Installs all 10 skills globally into `~/.hermes/skills/` (or `hermes skills tap add GoogleCloudPlatform/knowledge-compiler` for Hermes Hub) |
-| **OpenClaw** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a openclaw` | Installs all 10 skills globally into `~/.openclaw/skills/` (OpenClaw also reads `~/.agents/skills/` automatically) |
+| **Gemini CLI** | `gemini extensions install https://github.com/GoogleCloudPlatform/knowledge-compiler` | All 10 skills + `rules/AGENTS.md` context |
+| **Cursor, Copilot, Codex &amp; OpenCode** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g` | All 10 `SKILL.md` workflows in `~/.agents/skills/` (`agentskills.io`) |
+| **Claude Code** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a claude-code` | All 10 `SKILL.md` workflows in `~/.claude/skills/` |
+| **Hermes Agent** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a hermes-agent` | All 10 skills in `~/.hermes/skills/` |
+| **OpenClaw** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a openclaw` | All 10 skills in `~/.openclaw/skills/` (also reads `~/.agents/skills/`) |
 <!-- mdformat on -->
 
+> **Alternative installs**: For Gemini CLI skills only (without `rules/AGENTS.md`), run `gemini skills install https://github.com/GoogleCloudPlatform/knowledge-compiler --path skills`. For Hermes Hub tap discovery, run `hermes skills tap add GoogleCloudPlatform/knowledge-compiler`.
+>
 > **Optional CLI commands on `$PATH`**: Run `python3 -m pip install "knowledge-compiler[extract] @ git+https://github.com/GoogleCloudPlatform/knowledge-compiler.git"` (`py -3` on Windows) to install the standalone Python CLI tools (`vault-lint`, `vault-query`, `vault-correct`, `vault-extract`, and `vault-graph`) alongside skills in any agent above. Note: this non-editable install ships CLI tools only; use **Option 3** below (`git clone` + `python3 -m pip install -e ".[extract]"`) to run the universal `kc-install-plugin` installer.
 
 ### Option 3: Standalone CLI, Universal Installer (`kc-install-plugin`), or CI
@@ -107,39 +109,40 @@ python3 -m pip install -e ".[extract]"
 The repository ships a clean-room Google Cloud architecture vault in [`examples/starter-vault/`](examples/starter-vault/index.md) (`32` total Markdown files, `434` standard inter-note relative Markdown links, `0` prose wikilinks, `57` `x-kc-*` epistemic edges, `10` inline Mermaid diagrams, `33` GFM tables, a deprecated concept with `superseded_by`, and an `Attested Computation`):
 
 ```bash
-# Audit strict OKF v0.3 conformance, relative Markdown links, [[wikilinks]], and footnotes
+# Audit strict OKF v0.3 conformance, links, and footnotes
 vault-lint examples/starter-vault --strict
 
-# Query with zero-index-file Okapi BM25 ranking (no .sqlite files created)
+# Query with zero-index-file Okapi BM25 ranking (no .sqlite files)
 vault-query "BigQuery partition pruning" --vault examples/starter-vault
 
-# Launch the 60 FPS 2D/3D WebGL Workbench & inline Mermaid/table Reader (http://127.0.0.1:8765)
+# Launch the 60 FPS 2D/3D WebGL Workbench (http://127.0.0.1:8765)
 vault-graph examples/starter-vault
 ```
 
 #### 2. Initialize Your Vault &amp; Sync Across All Local Agents
 
 ```bash
-# Scaffold a fresh OKF v0.3 vault (bundle root '.', compiled concepts in wiki/)
+# Scaffold a fresh OKF v0.3 vault (bundle root '.', concepts in wiki/)
 vault-init --target ~/KnowledgeVault
 
-# Extract a slide deck, PDF, Office doc, or web page into raw/ (with SHA-256 caching)
+# Extract a deck, PDF, Office doc, or URL into raw/ (SHA-256 cached)
 vault-extract /path/to/architecture-deck.pptx --vault ~/KnowledgeVault
 
-# Upgrade an existing OKF v0.2 vault (index.md, log.md, bundle paths, x-kc-* keys, wiki/**/index.md)
+# Upgrade an OKF v0.2 vault (index.md, log.md, x-kc-* keys, wiki/**/index.md)
 vault-lint ~/KnowledgeVault --fix --migrate-v03
 
-# Optional: convert legacy Obsidian [[wikilinks]] into portable OKF v0.3 relative Markdown links
+# Optional: rewrite legacy [[wikilinks]] to portable OKF v0.3 .md links
 vault-lint ~/KnowledgeVault --fix --migrate-v03 --portable-links
 
-# Install into ~/.gemini/config/plugins/knowledge-compiler AND auto-link skills into detected agents
+# Install into ~/.gemini/config/plugins/knowledge-compiler and link detected agents
 # (Cursor/Codex/Copilot/OpenCode/Gemini -> ~/.agents/skills;
-#  Claude Code -> ~/.claude/skills; Hermes -> ~/.hermes/skills; OpenClaw -> ~/.openclaw/skills)
+#  Claude Code -> ~/.claude/skills; Hermes -> ~/.hermes/skills;
+#  OpenClaw -> ~/.openclaw/skills)
 kc-install-plugin
-# Or populate every cross-agent skill directory unconditionally:
+# Or link every cross-agent skill directory unconditionally:
 # kc-install-plugin --agents all
 
-# Optional: enable opt-in Git sync & WikiSkill lifecycle hooks in the installed Antigravity plugin
+# Optional: enable Git sync & WikiSkill hooks in the Antigravity plugin
 vault-hooks enable
 ```
 
