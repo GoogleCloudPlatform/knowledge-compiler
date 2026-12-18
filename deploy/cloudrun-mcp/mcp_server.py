@@ -83,7 +83,7 @@ logger = logging.getLogger(__name__)
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
 SERVER_NAME = "knowledge-compiler-mcp"
-SERVER_VERSION = "1.4.4"
+SERVER_VERSION = "1.4.5"
 MAX_REQUEST_BYTES = 1_048_576  # 1 MiB JSON-RPC body cap
 GRAPH_RESOURCE_URI = "ui://knowledge-compiler/graph-explorer"
 INDEX_RESOURCE_URI = "okf://tenant/index.md"

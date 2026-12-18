@@ -237,6 +237,516 @@ class TestV110Features(unittest.TestCase):
         finally:
             _restore_write_bits(plugin_dir)
 
+    def test_install_global_plugin_without_target_dir_uses_gemini_config_plugins(self) -> None:
+        home_dir = self.tmp_dir / "home_default_install"
+        home_dir.mkdir(parents=True)
+
+        res = install_plugin.install_global_plugin(
+            repo_root=REPO_ROOT,
+            home_dir=home_dir,
+        )
+        expected_plugin_dir = (
+            home_dir / ".gemini" / "config" / "plugins" / "knowledge-compiler"
+        ).resolve()
+
+        self.assertTrue(res["success"])
+        self.assertEqual(res["plugin_dir"], str(expected_plugin_dir))
+        self.assertTrue((expected_plugin_dir / "plugin.json").is_file())
+        self.assertTrue((expected_plugin_dir / "hooks.json").is_file())
+        self.assertFalse((home_dir / ".agent" / "plugins").exists())
+        # Auto mode on a clean home without Cursor/Claude/Codex/Gemini CLI/Hermes
+        # must not clutter extra cross-agent skill directories.
+        self.assertEqual(res["synced_agent_skill_dirs"], {})
+        self.assertFalse((home_dir / ".agents" / "skills").exists())
+        hooks_data = json.loads((expected_plugin_dir / "hooks.json").read_text(encoding="utf-8"))
+        for hook_id in vault_hooks.HOOK_DEFS:
+            self.assertFalse(hooks_data[hook_id]["enabled"], msg=hook_id)
+        if sys.platform != "win32":
+            session_cmd = hooks_data["vault-session-start"]["SessionStart"][0]["command"]
+            self.assertIn(
+                "~/.gemini/config/plugins/knowledge-compiler/scripts/hooks/session_sync.py",
+                session_cmd,
+            )
+
+    def test_install_global_plugin_auto_detects_and_links_cross_agent_harnesses(self) -> None:
+        home_dir = self.tmp_dir / "home_multi_agent"
+        (home_dir / ".cursor").mkdir(parents=True)
+        (home_dir / ".claude").mkdir(parents=True)
+        (home_dir / ".hermes").mkdir(parents=True)
+        (home_dir / ".openclaw").mkdir(parents=True)
+        (home_dir / ".config" / "opencode").mkdir(parents=True)
+        (home_dir / ".gemini" / "extensions").mkdir(parents=True)
+        (home_dir / ".codex").mkdir(parents=True)
+
+        # Seed a custom unrelated user skill in ~/.agents/skills/ingest to verify
+        # we NEVER clobber a non-Knowledge-Compiler user skill directory.
+        custom_dir = home_dir / ".agents" / "skills" / "ingest"
+        custom_dir.mkdir(parents=True)
+        (custom_dir / "SKILL.md").write_text(
+            "---\nname: ingest\ndescription: Custom unrelated ingest helper.\n---\n",
+            encoding="utf-8",
+        )
+
+        det = install_plugin.detect_installed_harnesses(home_dir=home_dir)
+        for key in (
+            "cursor",
+            "claude_code",
+            "hermes",
+            "openclaw",
+            "opencode",
+            "gemini_cli",
+            "codex",
+        ):
+            self.assertTrue(det[key], msg=key)
+
+        res = install_plugin.install_global_plugin(
+            repo_root=REPO_ROOT,
+            home_dir=home_dir,
+        )
+        self.assertTrue(res["success"])
+        synced = res["synced_agent_skill_dirs"]
+        agents_skills = (home_dir / ".agents" / "skills").resolve()
+        claude_skills = (home_dir / ".claude" / "skills").resolve()
+        hermes_skills = (home_dir / ".hermes" / "skills").resolve()
+        openclaw_skills = (home_dir / ".openclaw" / "skills").resolve()
+        self.assertIn(str(agents_skills), synced)
+        self.assertIn(str(claude_skills), synced)
+        self.assertIn(str(hermes_skills), synced)
+        self.assertIn(str(openclaw_skills), synced)
+
+        # Custom unrelated 'ingest' skill was preserved untouched; KC skills were linked.
+        self.assertIn("ingest", synced[str(agents_skills)]["skipped_conflicts"])
+        self.assertIn(
+            "Custom unrelated ingest helper.",
+            (custom_dir / "SKILL.md").read_text(encoding="utf-8"),
+        )
+        canonical_lint = (
+            home_dir / ".gemini" / "config" / "plugins" / "knowledge-compiler" / "skills" / "vault-lint"
+        ).resolve()
+        for target_root in (agents_skills, claude_skills, hermes_skills, openclaw_skills):
+            lint_entry = target_root / "vault-lint"
+            self.assertTrue((lint_entry / "SKILL.md").is_file(), msg=str(lint_entry))
+            if sys.platform != "win32":
+                self.assertTrue(lint_entry.is_symlink(), msg=str(lint_entry))
+                self.assertEqual(lint_entry.resolve(), canonical_lint)
+
+        # Verify OpenCode-only machine links ~/.agents/skills/ automatically.
+        opencode_home = self.tmp_dir / "home_opencode_only"
+        (opencode_home / ".config" / "opencode").mkdir(parents=True)
+        oc_res = install_plugin.install_global_plugin(
+            repo_root=REPO_ROOT,
+            home_dir=opencode_home,
+        )
+        self.assertEqual(
+            list(oc_res["synced_agent_skill_dirs"].keys()),
+            [str((opencode_home / ".agents" / "skills").resolve())],
+        )
+
+    def test_install_global_plugin_agents_all_and_windows_fallback_chain(self) -> None:
+        # 1. Windows without symlink privilege: falls back to NTFS directory junction.
+        home_junc = self.tmp_dir / "home_win_junction"
+        home_junc.mkdir(parents=True)
+        created_junctions: list[tuple[Path, Path]] = []
+
+        def _fake_junction(src: Path, dst: Path) -> bool:
+            created_junctions.append((src, dst))
+            dst.mkdir(parents=True, exist_ok=True)
+            (dst / "SKILL.md").write_text(
+                (src / "SKILL.md").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            return True
+
+        with (
+            mock.patch.object(install_plugin.sys, "platform", "win32"),
+            mock.patch.object(
+                install_plugin.os,
+                "symlink",
+                side_effect=OSError(1314, "A required privilege is not held"),
+            ),
+            mock.patch.object(
+                install_plugin, "_create_windows_junction", side_effect=_fake_junction
+            ),
+        ):
+            res_junc = install_plugin.install_global_plugin(
+                repo_root=REPO_ROOT,
+                home_dir=home_junc,
+                agents="all",
+            )
+        self.assertTrue(res_junc["success"])
+        self.assertTrue(created_junctions)
+        for rel in (
+            (".agents", "skills"),
+            (".claude", "skills"),
+            (".hermes", "skills"),
+            (".openclaw", "skills"),
+        ):
+            sdir = (home_junc / rel[0] / rel[1]).resolve()
+            self.assertIn(str(sdir), res_junc["synced_agent_skill_dirs"])
+            self.assertEqual(
+                res_junc["synced_agent_skill_dirs"][str(sdir)]["mode"], "junction"
+            )
+            self.assertTrue((sdir / "vault-lint" / "SKILL.md").is_file())
+
+        # 2. Windows when both symlink and junction fail (e.g. FAT32/exFAT): copy fallback.
+        home_dir = self.tmp_dir / "home_agents_all"
+        home_dir.mkdir(parents=True)
+
+        with (
+            mock.patch.object(install_plugin.sys, "platform", "win32"),
+            mock.patch.object(
+                install_plugin.os,
+                "symlink",
+                side_effect=OSError(1314, "A required privilege is not held"),
+            ),
+            mock.patch.object(
+                install_plugin, "_create_windows_junction", return_value=False
+            ),
+        ):
+            res = install_plugin.install_global_plugin(
+                repo_root=REPO_ROOT,
+                home_dir=home_dir,
+                agents="all",
+            )
+        self.assertTrue(res["success"])
+        for rel in (
+            (".agents", "skills"),
+            (".claude", "skills"),
+            (".hermes", "skills"),
+            (".openclaw", "skills"),
+        ):
+            sdir = (home_dir / rel[0] / rel[1]).resolve()
+            self.assertIn(str(sdir), res["synced_agent_skill_dirs"])
+            self.assertEqual(res["synced_agent_skill_dirs"][str(sdir)]["mode"], "copy")
+            self.assertTrue((sdir / "vault-lint" / "SKILL.md").is_file())
+            self.assertFalse((sdir / "vault-lint").is_symlink())
+
+        with self.assertRaises(ValueError):
+            install_plugin.install_global_plugin(
+                repo_root=REPO_ROOT,
+                home_dir=home_dir,
+                agents="nonexistent-harness",
+            )
+
+    def test_windows_junction_upgrade_unlinks_without_rmtree_and_preserves_foreign(self) -> None:
+        plugin_skills = self.tmp_dir / "plugin_skills"
+        for name in ("ingest", "vault-lint"):
+            d = plugin_skills / name
+            d.mkdir(parents=True)
+            (d / "SKILL.md").write_text(
+                f"---\nname: {name}\ndescription: Knowledge Compiler {name}\n---\n",
+                encoding="utf-8",
+            )
+        foreign_target = self.tmp_dir / "foreign_ingest"
+        foreign_target.mkdir(parents=True)
+        (foreign_target / "SKILL.md").write_text(
+            "---\nname: ingest\ndescription: Custom unrelated user workflow.\n---\n",
+            encoding="utf-8",
+        )
+        old_kc_target = self.tmp_dir / "old_kc_lint"
+        old_kc_target.mkdir(parents=True)
+        (old_kc_target / "SKILL.md").write_text(
+            "---\nname: vault-lint\ndescription: Old Knowledge Compiler vault_lint.\n---\n",
+            encoding="utf-8",
+        )
+
+        agent_dir = self.tmp_dir / "agents_skills"
+        agent_dir.mkdir(parents=True)
+        dst_ingest = agent_dir / "ingest"
+        dst_lint = agent_dir / "vault-lint"
+        dst_ingest.mkdir()
+        dst_lint.mkdir()
+
+        junc_targets = {
+            dst_ingest: foreign_target,
+            dst_lint: old_kc_target,
+        }
+        removed_via_rmdir: list[Path] = []
+        created_juncs: list[tuple[Path, Path]] = []
+
+        def _fake_is_junc(p: Path) -> bool:
+            return p in junc_targets and p.exists()
+
+        def _fake_readlink(p: Path | str) -> str:
+            return "\\\\?\\" + str(junc_targets[Path(p)])
+
+        real_rmdir = os.rmdir
+
+        def _fake_rmdir(p: Path | str) -> None:
+            path_obj = Path(p)
+            removed_via_rmdir.append(path_obj)
+            real_rmdir(path_obj)
+
+        def _fake_create_junc(src: Path, dst: Path) -> bool:
+            created_juncs.append((src, dst))
+            dst.mkdir(parents=True, exist_ok=True)
+            return True
+
+        with (
+            mock.patch.object(install_plugin.sys, "platform", "win32"),
+            mock.patch.object(install_plugin, "_is_junction", side_effect=_fake_is_junc),
+            mock.patch.object(install_plugin.os, "readlink", side_effect=_fake_readlink),
+            mock.patch.object(install_plugin.os, "rmdir", side_effect=_fake_rmdir),
+            mock.patch.object(
+                install_plugin.shutil,
+                "rmtree",
+                side_effect=AssertionError("rmtree must never be called on a junction"),
+            ),
+            mock.patch.object(
+                install_plugin.os,
+                "symlink",
+                side_effect=OSError(1314, "A required privilege is not held"),
+            ),
+            mock.patch.object(
+                install_plugin, "_create_windows_junction", side_effect=_fake_create_junc
+            ),
+        ):
+            res = install_plugin._sync_skills_to_agent_dir(
+                plugin_skills,
+                agent_dir,
+                ["ingest", "vault-lint"],
+                prefer_symlink=True,
+            )
+
+        self.assertEqual(res["skipped_conflicts"], ["ingest"])
+        self.assertEqual(res["skills"], ["vault-lint"])
+        self.assertEqual(res["mode"], "junction")
+        self.assertEqual(removed_via_rmdir, [dst_lint])
+        self.assertTrue((foreign_target / "SKILL.md").is_file())
+        self.assertTrue((old_kc_target / "SKILL.md").is_file())
+        self.assertEqual(created_juncs, [(plugin_skills / "vault-lint", dst_lint)])
+
+    def test_install_global_plugin_preserves_unrelated_skill_symlinks(self) -> None:
+        if sys.platform == "win32":
+            self.skipTest("POSIX symlink test")
+        home_dir = self.tmp_dir / "home_symlink_guard"
+        (home_dir / ".claude" / "skills").mkdir(parents=True)
+        (home_dir / ".hermes" / "skills").mkdir(parents=True)
+
+        # Simulate `npx skills add` unrelated skill in ~/.agents/skills/ingest and
+        # a Claude symlink `~/.claude/skills/ingest -> ~/.agents/skills/ingest`.
+        custom_agents_ingest = home_dir / ".agents" / "skills" / "ingest"
+        custom_agents_ingest.mkdir(parents=True)
+        (custom_agents_ingest / "SKILL.md").write_text(
+            "---\nname: ingest\ndescription: Custom user-123 pipeline.\n---\n",
+            encoding="utf-8",
+        )
+        claude_ingest = home_dir / ".claude" / "skills" / "ingest"
+        claude_ingest.symlink_to(custom_agents_ingest, target_is_directory=True)
+
+        # Stale live KC symlink should refresh to the canonical installed skill.
+        stale_kc_lint = self.tmp_dir / "old_kc_clone" / "skills" / "vault-lint"
+        stale_kc_lint.mkdir(parents=True)
+        (stale_kc_lint / "SKILL.md").write_text(
+            "---\nname: vault-lint\ndescription: Old Knowledge Compiler lint.\n---\n",
+            encoding="utf-8",
+        )
+        claude_lint = home_dir / ".claude" / "skills" / "vault-lint"
+        claude_lint.symlink_to(stale_kc_lint, target_is_directory=True)
+
+        # Dangling KC symlink refreshes; dangling non-KC symlink is preserved.
+        dangling_kc_lint = home_dir / ".hermes" / "skills" / "vault-lint"
+        dangling_kc_lint.symlink_to(
+            self.tmp_dir / "removed" / "knowledge-compiler" / "skills" / "vault-lint",
+            target_is_directory=True,
+        )
+        dangling_custom_target = self.tmp_dir / "removed" / "custom_repo" / "ingest"
+        dangling_custom_ingest = home_dir / ".hermes" / "skills" / "ingest"
+        dangling_custom_ingest.symlink_to(
+            dangling_custom_target, target_is_directory=True
+        )
+
+        res = install_plugin.install_global_plugin(
+            repo_root=REPO_ROOT,
+            home_dir=home_dir,
+        )
+        self.assertTrue(res["success"])
+        synced = res["synced_agent_skill_dirs"]
+        claude_dir = str((home_dir / ".claude" / "skills").resolve())
+        hermes_dir = str((home_dir / ".hermes" / "skills").resolve())
+
+        self.assertIn("ingest", synced[claude_dir]["skipped_conflicts"])
+        self.assertTrue(claude_ingest.is_symlink())
+        self.assertEqual(claude_ingest.resolve(), custom_agents_ingest.resolve())
+
+        canonical_lint = (
+            home_dir
+            / ".gemini"
+            / "config"
+            / "plugins"
+            / "knowledge-compiler"
+            / "skills"
+            / "vault-lint"
+        ).resolve()
+        self.assertIn("vault-lint", synced[claude_dir]["skills"])
+        self.assertNotIn("vault-lint", synced[claude_dir]["skipped_conflicts"])
+        self.assertTrue(claude_lint.is_symlink())
+        self.assertEqual(claude_lint.resolve(), canonical_lint)
+
+        self.assertIn("vault-lint", synced[hermes_dir]["skills"])
+        self.assertTrue(dangling_kc_lint.is_symlink())
+        self.assertEqual(dangling_kc_lint.resolve(), canonical_lint)
+
+        self.assertIn("ingest", synced[hermes_dir]["skipped_conflicts"])
+        self.assertTrue(dangling_custom_ingest.is_symlink())
+        self.assertEqual(os.readlink(dangling_custom_ingest), str(dangling_custom_target))
+
+    def test_install_global_plugin_fails_closed_on_wheel_root_without_assets(self) -> None:
+        site_packages = self.tmp_dir / "venv" / "lib" / "python3.12" / "site-packages"
+        (site_packages / "scripts" / "hooks").mkdir(parents=True)
+        (site_packages / "scripts" / "install_plugin.py").write_text(
+            "# wheel-installed script\n", encoding="utf-8"
+        )
+        home_dir = self.tmp_dir / "home_wheel_fail_closed"
+        home_dir.mkdir(parents=True)
+        target_dir = home_dir / ".gemini" / "config" / "plugins" / "knowledge-compiler"
+
+        clean_env = {k: v for k, v in os.environ.items() if k != "KC_PLUGIN_DIR"}
+        clean_env["HOME"] = str(home_dir)
+        clean_env["USERPROFILE"] = str(home_dir)
+
+        with (
+            mock.patch.dict(os.environ, clean_env, clear=True),
+            mock.patch.object(
+                install_plugin,
+                "__file__",
+                str(site_packages / "scripts" / "install_plugin.py"),
+            ),
+        ):
+            res = install_plugin.install_global_plugin(home_dir=home_dir)
+            self.assertFalse(res["success"])
+            self.assertIn("--repo-root", res["error"])
+            self.assertFalse(target_dir.exists())
+            self.assertFalse(
+                (target_dir / "sidecars" / "vault_graph" / "sidecar.json").exists()
+            )
+
+            stderr_buf = io.StringIO()
+            with contextlib.redirect_stderr(stderr_buf):
+                rc = install_plugin.main(["--target-dir", str(target_dir)])
+            self.assertNotEqual(rc, 0)
+            self.assertIn("git clone", stderr_buf.getvalue())
+            self.assertFalse(target_dir.exists())
+            self.assertFalse(
+                (target_dir / "sidecars" / "vault_graph" / "sidecar.json").exists()
+            )
+
+        # Minimal synthetic repo with skills/ but no sidecars/vault_graph/launcher.mjs
+        # still installs skills cleanly and never writes a broken sidecar.json.
+        minimal_repo = self.tmp_dir / "minimal_no_sidecar_repo"
+        (minimal_repo / "scripts" / "hooks").mkdir(parents=True)
+        (minimal_repo / "skills" / "ingest").mkdir(parents=True)
+        (minimal_repo / "skills" / "ingest" / "SKILL.md").write_text(
+            "---\nname: ingest\ndescription: Synthetic skill.\n---\n",
+            encoding="utf-8",
+        )
+        minimal_target = self.tmp_dir / "minimal_plugin_out"
+        minimal_res = install_plugin.install_global_plugin(
+            repo_root=minimal_repo,
+            target_plugin_dir=minimal_target,
+            home_dir=home_dir,
+        )
+        self.assertTrue(minimal_res["success"])
+        self.assertFalse(minimal_res["sidecar_installed"])
+        self.assertFalse(
+            (minimal_target / "sidecars" / "vault_graph" / "sidecar.json").exists()
+        )
+
+    def test_vault_hooks_main_enable_without_plugin_dir_targets_installed_global_plugin(self) -> None:
+        home_dir = self.tmp_dir / "home_hooks_enable"
+        home_dir.mkdir(parents=True)
+        fake_repo = self.tmp_dir / "source_clone"
+        (fake_repo / "scripts").mkdir(parents=True)
+        (fake_repo / "scripts" / "vault_hooks.py").write_text("# clone sentinel\n", encoding="utf-8")
+        repo_hooks_path = fake_repo / "hooks.json"
+        repo_hooks_path.write_text(
+            json.dumps(install_plugin.REPO_HOOKS_CONFIG, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        original_repo_hooks = repo_hooks_path.read_text(encoding="utf-8")
+
+        install_res = install_plugin.install_global_plugin(
+            repo_root=REPO_ROOT,
+            home_dir=home_dir,
+        )
+        expected_plugin_dir = (
+            home_dir / ".gemini" / "config" / "plugins" / "knowledge-compiler"
+        ).resolve()
+        self.assertEqual(install_res["plugin_dir"], str(expected_plugin_dir))
+
+        clean_env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("KC_PLUGIN_DIR", "KC_HOOKS_CONFIG_DIR")
+        }
+        clean_env["HOME"] = str(home_dir)
+        clean_env["USERPROFILE"] = str(home_dir)
+
+        stdout_buf = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, clean_env, clear=True),
+            mock.patch.object(vault_hooks, "__file__", str(fake_repo / "scripts" / "vault_hooks.py")),
+            contextlib.redirect_stdout(stdout_buf),
+        ):
+            rc = vault_hooks.main(["enable"])
+
+        self.assertEqual(rc, 0)
+        self.assertIn(str(expected_plugin_dir / "hooks.json"), stdout_buf.getvalue())
+        installed_hooks = json.loads(
+            (expected_plugin_dir / "hooks.json").read_text(encoding="utf-8")
+        )
+        for hook_id in vault_hooks.HOOK_DEFS:
+            self.assertTrue(installed_hooks[hook_id]["enabled"], msg=hook_id)
+        self.assertEqual(repo_hooks_path.read_text(encoding="utf-8"), original_repo_hooks)
+
+    def test_resolve_plugin_dir_precedence_and_fallbacks(self) -> None:
+        fake_repo = self.tmp_dir / "fallback_clone"
+        (fake_repo / "scripts").mkdir(parents=True)
+        (fake_repo / "scripts" / "vault_hooks.py").write_text("# clone sentinel\n", encoding="utf-8")
+
+        empty_home = self.tmp_dir / "empty_home"
+        empty_home.mkdir(parents=True)
+        clean_env = {k: v for k, v in os.environ.items() if k != "KC_PLUGIN_DIR"}
+        clean_env["HOME"] = str(empty_home)
+        clean_env["USERPROFILE"] = str(empty_home)
+
+        with (
+            mock.patch.dict(os.environ, clean_env, clear=True),
+            mock.patch.object(vault_hooks, "__file__", str(fake_repo / "scripts" / "vault_hooks.py")),
+        ):
+            self.assertEqual(vault_hooks.resolve_plugin_dir(None), fake_repo.resolve())
+
+            global_dir = empty_home / ".gemini" / "config" / "plugins" / "knowledge-compiler"
+            global_dir.mkdir(parents=True)
+            self.assertEqual(vault_hooks.resolve_plugin_dir(None), fake_repo.resolve())
+
+            (global_dir / "plugin.json").write_text("{}\n", encoding="utf-8")
+            self.assertEqual(vault_hooks.resolve_plugin_dir(None), global_dir.resolve())
+
+            env_override = self.tmp_dir / "env_override"
+            arg_override = self.tmp_dir / "arg_override"
+            env_override.mkdir()
+            arg_override.mkdir()
+            with mock.patch.dict(os.environ, {"KC_PLUGIN_DIR": str(env_override)}):
+                self.assertEqual(vault_hooks.resolve_plugin_dir(None), env_override.resolve())
+                self.assertEqual(vault_hooks.resolve_plugin_dir(arg_override), arg_override.resolve())
+
+        sym_home = self.tmp_dir / "sym_home"
+        sym_parent = sym_home / ".gemini" / "config" / "plugins"
+        sym_parent.mkdir(parents=True)
+        real_target = self.tmp_dir / "sym_target"
+        real_target.mkdir()
+        (real_target / "hooks.json").write_text("{}\n", encoding="utf-8")
+        (sym_parent / "knowledge-compiler").symlink_to(real_target, target_is_directory=True)
+        sym_env = {k: v for k, v in os.environ.items() if k != "KC_PLUGIN_DIR"}
+        sym_env["HOME"] = str(sym_home)
+        sym_env["USERPROFILE"] = str(sym_home)
+        with (
+            mock.patch.dict(os.environ, sym_env, clear=True),
+            mock.patch.object(vault_hooks, "__file__", str(fake_repo / "scripts" / "vault_hooks.py")),
+        ):
+            self.assertEqual(vault_hooks.resolve_plugin_dir(None), fake_repo.resolve())
+
     # ------------------------------------------------------------------
     # Track 2: Graduated /wikiskill (`analyze_trace --propose` & `wikiskill_eval`)
     # ------------------------------------------------------------------

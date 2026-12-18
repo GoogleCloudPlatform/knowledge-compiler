@@ -525,6 +525,110 @@ limitations under the License.
       font-size: inherit;
       white-space: pre;
     }
+    .code-pane-rich {
+      padding: 0;
+      overflow-x: visible;
+      font-family: var(--font-sans);
+    }
+    .code-pane-main {
+      margin: 0;
+      padding: 22px 22px;
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--code-ink);
+    }
+    .code-pane-note {
+      padding: 12px 22px;
+      background: #172133;
+      border-top: 1px solid #334155;
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: #cbd5e1;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 18px;
+    }
+    .code-pane-note code {
+      background: #0f172a;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .agent-cmd-list {
+      display: flex;
+      flex-direction: column;
+    }
+    .agent-cmd-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 13px 20px;
+      border-bottom: 1px solid #1e293b;
+    }
+    .agent-cmd-row:last-child {
+      border-bottom: none;
+    }
+    .agent-cmd-meta {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .agent-cmd-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: #93c5fd;
+      letter-spacing: 0.01em;
+    }
+    .agent-cmd-hint {
+      font-weight: 500;
+      color: #94a3b8;
+      margin-left: 6px;
+    }
+    .agent-cmd-code {
+      margin: 0;
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--code-ink);
+      white-space: pre;
+    }
+    .row-copy-btn {
+      flex-shrink: 0;
+      padding: 5px 11px;
+      font-size: 12px;
+    }
+    @media (max-width: 640px) {
+      .agent-cmd-row {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+      }
+      .agent-cmd-meta {
+        width: 100%;
+      }
+      .agent-cmd-label {
+        white-space: normal;
+        line-height: 1.4;
+      }
+      .agent-cmd-hint {
+        display: block;
+        margin-left: 0;
+        margin-top: 2px;
+      }
+      .agent-cmd-code {
+        width: 100%;
+        max-width: 100%;
+      }
+    }
 
     .proof-box {
       background: var(--surface);
@@ -650,7 +754,7 @@ limitations under the License.
       <a class="brand" href="#top">
         <img src="assets/logo.svg" alt="Knowledge Compiler logo" />
         <span>Knowledge Compiler</span>
-        <span class="version-tag">v1.4.4</span>
+        <span class="version-tag">v1.4.5</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
         <a href="#live-demo">Live Demo</a>
@@ -671,7 +775,7 @@ limitations under the License.
         <img class="hero-logo" src="assets/logo.svg" alt="Knowledge Compiler 3D Knowledge Crystal Logo" />
         <h1>Give your AI coding agent persistent memory across sessions.</h1>
         <p class="hero-sub">
-          An open-source, local-first tool and agent plugin that turns slide decks, PDFs, Office docs, and past conversations into a linked Markdown library (OKF v0.3) that your AI assistant still knows weeks later. Works across Antigravity, Gemini CLI, Claude Code, Cursor, GitHub, and Obsidian, with a built-in 60 FPS 3D WebGL graph viewer.
+          An open-source, local-first tool and agent plugin that turns slide decks, PDFs, Office docs, and past conversations into a linked Markdown library (OKF v0.3) that your AI assistant still knows weeks later. Works across Antigravity, Gemini CLI, Claude Code, Cursor, Copilot, Codex, OpenCode, Hermes Agent, OpenClaw, GitHub, and Obsidian, with a built-in 60 FPS 3D WebGL graph viewer.
         </p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="#live-demo">Explore Live 3D Demo</a>
@@ -690,7 +794,7 @@ limitations under the License.
           </div>
           <div class="metric-cell">
             <div class="metric-val">10 Portable Skills</div>
-            <div class="metric-lbl">Antigravity, Gemini CLI, Claude Code &amp; Cursor</div>
+            <div class="metric-lbl">Antigravity, Claude Code, Cursor, Copilot, Codex, Gemini, OpenCode, Hermes &amp; OpenClaw</div>
           </div>
           <div class="metric-cell">
             <div class="metric-val ok">OKF v0.3 · 0 Errors</div>
@@ -762,7 +866,7 @@ limitations under the License.
               </tr>
               <tr>
                 <td>AI Coding Agents</td>
-                <td>Antigravity, Gemini CLI, Claude Code, Codex, and Cursor load <code>~500</code>-token progressive indexes plus 10 portable <code>SKILL.md</code> workflows.</td>
+                <td>Antigravity, Gemini CLI, Claude Code, Cursor, Copilot, Codex, OpenCode, Hermes Agent, and OpenClaw load <code>~500</code>-token progressive indexes plus 10 portable <code>SKILL.md</code> workflows via native manifests or <code>kc-install-plugin</code>.</td>
               </tr>
               <tr>
                 <td>Built-In 60 FPS WebGL Workbench</td>
@@ -782,27 +886,77 @@ limitations under the License.
       <div class="container">
         <div class="section-head">
           <h2>60-Second Quick Start</h2>
-          <p>Install in Antigravity with one command (zero <code>pip install</code> required), or install the standalone Python CLI for CI and other coding agents. Requires Python <code>&gt;= 3.10</code> and Git.</p>
+          <p>Install in Antigravity with one command (zero <code>pip install</code> required), or pick your coding agent, standalone CLI, or universal <code>kc-install-plugin</code> sync below. Requires Python <code>&gt;= 3.10</code> and Git.</p>
         </div>
 
         <div class="code-card">
           <div class="code-tabs" role="tablist" aria-label="Quick Start Workflows">
             <div class="tab-group">
               <button class="tab-btn" role="tab" id="tab-agy" aria-selected="true" aria-controls="pane-agy" type="button">1. Antigravity Plugin</button>
-              <button class="tab-btn" role="tab" id="tab-starter" aria-selected="false" aria-controls="pane-starter" type="button">2. CLI &amp; Starter Vault</button>
-              <button class="tab-btn" role="tab" id="tab-new" aria-selected="false" aria-controls="pane-new" type="button">3. New OKF v0.3 Vault</button>
-              <button class="tab-btn" role="tab" id="tab-migrate" aria-selected="false" aria-controls="pane-migrate" type="button">4. Upgrade v0.2 &rarr; v0.3</button>
-              <button class="tab-btn" role="tab" id="tab-mcp" aria-selected="false" aria-controls="pane-mcp" type="button">5. Optional MCP Server</button>
+              <button class="tab-btn" role="tab" id="tab-agents" aria-selected="false" aria-controls="pane-agents" type="button">2. Other Agents</button>
+              <button class="tab-btn" role="tab" id="tab-starter" aria-selected="false" aria-controls="pane-starter" type="button">3. CLI &amp; Starter Vault</button>
+              <button class="tab-btn" role="tab" id="tab-new" aria-selected="false" aria-controls="pane-new" type="button">4. New OKF v0.3 Vault</button>
+              <button class="tab-btn" role="tab" id="tab-migrate" aria-selected="false" aria-controls="pane-migrate" type="button">5. Upgrade v0.2 &rarr; v0.3</button>
+              <button class="tab-btn" role="tab" id="tab-mcp" aria-selected="false" aria-controls="pane-mcp" type="button">6. Optional MCP Server</button>
             </div>
             <button class="copy-btn" id="copy-quickstart-btn" type="button">Copy</button>
           </div>
 
-          <pre class="code-pane active" id="pane-agy" role="tabpanel" aria-labelledby="tab-agy"><code># Install all 10 skills + 3D WebGL Graph side pane (zero pip install required)
-agy plugin install https://github.com/GoogleCloudPlatform/knowledge-compiler
+          <div class="code-pane code-pane-rich active" id="pane-agy" role="tabpanel" aria-labelledby="tab-agy">
+            <pre class="code-pane-main"><code data-copy-target="true">agy plugin install https://github.com/GoogleCloudPlatform/knowledge-compiler</code></pre>
+            <div class="code-pane-note">
+              <span><strong>App &amp; IDEs:</strong> Run <code>/plugin</code> or ask the agent to install the GitHub URL above (zero <code>pip install</code> needed).</span>
+              <span><strong>Optional PDF CLI extra:</strong> <code>python3 -m pip install pypdf</code> (Windows: <code>py -3</code>)</span>
+            </div>
+          </div>
 
-# Antigravity App / IDEs: run /plugin or ask the agent to install the GitHub URL above
-# Optional: offline CLI PDF extraction on machines without pdftotext:
-# python3 -m pip install pypdf</code></pre>
+          <div class="code-pane code-pane-rich" id="pane-agents" data-hide-top-copy="true" role="tabpanel" aria-labelledby="tab-agents">
+            <div class="agent-cmd-list">
+              <div class="agent-cmd-row">
+                <div class="agent-cmd-meta">
+                  <div class="agent-cmd-label">Gemini CLI<span class="agent-cmd-hint">Native extension &middot; rules/AGENTS.md + all 10 skills</span></div>
+                  <pre class="agent-cmd-code"><code>gemini extensions install https://github.com/GoogleCloudPlatform/knowledge-compiler</code></pre>
+                </div>
+                <button class="copy-btn row-copy-btn" type="button">Copy</button>
+              </div>
+              <div class="agent-cmd-row">
+                <div class="agent-cmd-meta">
+                  <div class="agent-cmd-label">Cursor &middot; Copilot &middot; Codex &middot; OpenCode<span class="agent-cmd-hint">agentskills.io &middot; ~/.agents/skills/</span></div>
+                  <pre class="agent-cmd-code"><code>npx skills add GoogleCloudPlatform/knowledge-compiler</code></pre>
+                </div>
+                <button class="copy-btn row-copy-btn" type="button">Copy</button>
+              </div>
+              <div class="agent-cmd-row">
+                <div class="agent-cmd-meta">
+                  <div class="agent-cmd-label">Claude Code<span class="agent-cmd-hint">Run inside Claude Code chat &middot; .claude-plugin/</span></div>
+                  <pre class="agent-cmd-code"><code>/plugin marketplace add GoogleCloudPlatform/knowledge-compiler
+/plugin install knowledge-compiler@knowledge-compiler</code></pre>
+                </div>
+                <button class="copy-btn row-copy-btn" type="button">Copy</button>
+              </div>
+              <div class="agent-cmd-row">
+                <div class="agent-cmd-meta">
+                  <div class="agent-cmd-label">Hermes Agent<span class="agent-cmd-hint">GitHub direct &middot; ~/.hermes/skills/</span></div>
+                  <pre class="agent-cmd-code"><code>hermes skills install GoogleCloudPlatform/knowledge-compiler/skills/&lt;skill&gt;</code></pre>
+                </div>
+                <button class="copy-btn row-copy-btn" type="button">Copy</button>
+              </div>
+              <div class="agent-cmd-row">
+                <div class="agent-cmd-meta">
+                  <div class="agent-cmd-label">OpenClaw<span class="agent-cmd-hint">GitHub direct &middot; ~/.openclaw/skills/ (or npx skills add)</span></div>
+                  <pre class="agent-cmd-code"><code>openclaw skills install git:GoogleCloudPlatform/knowledge-compiler@main --global</code></pre>
+                </div>
+                <button class="copy-btn row-copy-btn" type="button">Copy</button>
+              </div>
+              <div class="agent-cmd-row">
+                <div class="agent-cmd-meta">
+                  <div class="agent-cmd-label">Optional Python CLI<span class="agent-cmd-hint">Installs vault-lint, vault-query, vault-correct, vault-extract &amp; vault-graph on $PATH (Windows: py -3 &middot; CLI only; kc-install-plugin requires Tab 3/4 clone)</span></div>
+                  <pre class="agent-cmd-code"><code>python3 -m pip install "knowledge-compiler[extract] @ git+https://github.com/GoogleCloudPlatform/knowledge-compiler.git"</code></pre>
+                </div>
+                <button class="copy-btn row-copy-btn" type="button">Copy</button>
+              </div>
+            </div>
+          </div>
 
           <pre class="code-pane" id="pane-starter" role="tabpanel" aria-labelledby="tab-starter"><code>git clone https://github.com/GoogleCloudPlatform/knowledge-compiler.git
 cd knowledge-compiler
@@ -823,7 +977,7 @@ vault-init --target ~/KnowledgeVault
 # Extract a slide deck, PDF, Office doc, or web page into raw/ (SHA-256 cached)
 vault-extract /path/to/architecture-deck.pptx --vault ~/KnowledgeVault
 
-# Install portable SKILL.md workflows and optional opt-in Git sync hooks
+# Sync plugin + portable SKILL.md workflows across all detected local agents
 kc-install-plugin
 vault-hooks enable</code></pre>
 
@@ -1095,7 +1249,7 @@ cd deploy/cloudrun-mcp/terraform &amp;&amp; terraform apply</code></pre>
       <div class="footer-inner">
         <div class="footer-links">
           <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler" target="_blank" rel="noopener">GitHub Repository</a>
-          <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/releases" target="_blank" rel="noopener">Releases (v1.4.4)</a>
+          <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/releases" target="_blank" rel="noopener">Releases (v1.4.5)</a>
           <a href="https://github.com/open-knowledge-format/open-knowledge-format" target="_blank" rel="noopener">OKF v0.3 Spec</a>
           <a href="https://okf.md/tools/#knowledge-compiler" target="_blank" rel="noopener">okf.md Listing</a>
           <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/main/STABILITY.md" target="_blank" rel="noopener">Stability</a>
@@ -1114,15 +1268,27 @@ cd deploy/cloudrun-mcp/terraform &amp;&amp; terraform apply</code></pre>
     (function () {
       var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab-btn'));
       var panes = Array.prototype.slice.call(document.querySelectorAll('.code-pane'));
+      var copyQuick = document.getElementById('copy-quickstart-btn');
+
+      function syncTopCopyButton(activePane) {
+        if (!copyQuick || !activePane) return;
+        copyQuick.style.display =
+          activePane.getAttribute('data-hide-top-copy') === 'true' ? 'none' : '';
+      }
+
       tabs.forEach(function (tab) {
         tab.addEventListener('click', function () {
           tabs.forEach(function (t) { t.setAttribute('aria-selected', 'false'); });
           panes.forEach(function (p) { p.classList.remove('active'); });
           tab.setAttribute('aria-selected', 'true');
           var target = document.getElementById(tab.getAttribute('aria-controls'));
-          if (target) target.classList.add('active');
+          if (target) {
+            target.classList.add('active');
+            syncTopCopyButton(target);
+          }
         });
       });
+      syncTopCopyButton(document.querySelector('.code-pane.active'));
 
       function copyText(text, btn) {
         if (!navigator.clipboard) return;
@@ -1133,13 +1299,22 @@ cd deploy/cloudrun-mcp/terraform &amp;&amp; terraform apply</code></pre>
         });
       }
 
-      var copyQuick = document.getElementById('copy-quickstart-btn');
       if (copyQuick) {
         copyQuick.addEventListener('click', function () {
-          var active = document.querySelector('.code-pane.active code');
+          var active =
+            document.querySelector('.code-pane.active [data-copy-target]') ||
+            document.querySelector('.code-pane.active code');
           if (active) copyText(active.textContent.trim(), copyQuick);
         });
       }
+
+      Array.prototype.slice.call(document.querySelectorAll('.row-copy-btn')).forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var row = btn.closest('.agent-cmd-row');
+          var codeEl = row ? row.querySelector('code') : null;
+          if (codeEl) copyText(codeEl.textContent.trim(), btn);
+        });
+      });
 
       var copyOffline = document.getElementById('copy-offline-btn');
       if (copyOffline) {
