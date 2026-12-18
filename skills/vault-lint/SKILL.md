@@ -1,14 +1,14 @@
 ---
 name: vault-lint
 description: >-
-  Audits graph health, validates Open Knowledge Format (OKF v0.3/v0.2) frontmatter compliance, detects broken links, finds orphaned notes, repairs escaped table pipes, upgrades vaults to OKF v0.3, and verifies freshness across the central Obsidian Vault ($OBSIDIAN_VAULT_PATH or ~/ObsidianVault). Use when the user invokes /vault-lint or /lint, asks to lint the vault, check vault health, audit the vault, repair vault links, migrate a vault to OKF v0.3, or after major batch ingestions and refactors. Don't use for ingesting new raw documents (use ingest) or launching the interactive 3D WebGL graph server (use vault-graph).
+  Runs read-only graph health audits, validates Open Knowledge Format (OKF v0.3/v0.2) frontmatter compliance, detects broken links and orphaned notes, and offers opt-in repair or v0.3 migration commands (only on explicit user approval) across the local Knowledge Compiler vault ($OBSIDIAN_VAULT_PATH or ~/ObsidianVault). Use when the user invokes /vault-lint or /lint, asks to lint the vault, check vault health, audit the vault, or explicitly asks to repair links or migrate a vault to OKF v0.3. Don't use for ingesting new raw documents (use ingest) or launching the interactive 3D WebGL graph server (use vault-graph).
 ---
 
 # 🧹 Vault Lint & Health-Check Skill (`/vault-lint`)
 
 > **Cross-Agent CLI Resolution:** If the installed console commands (`vault-init`, `vault-extract`, `vault-lint`, `vault-correct`, `vault-query`, `vault-graph`, `vault-sync-patterns`, `vault-sanitize-check`, `vault-analyze-trace`, `vault-wikiskill-eval`, `vault-hooks`) are on `$PATH`, prefer invoking them directly (for example `vault-lint ...` instead of `python3 <plugin_dir>/scripts/vault_lint.py ...`). Otherwise, resolve `<plugin_dir>` to your installed plugin/extension root (such as `~/.gemini/config/plugins/knowledge-compiler`, `~/.gemini/extensions/knowledge-compiler`, or your cloned repository root).
 
-This skill performs automated graph validation, OKF v0.3/v0.2 frontmatter schema verification, one-command v0.2 -> v0.3 migration, orphan detection, and link health checks across the central **Knowledge Compiler** Obsidian Vault (`$OBSIDIAN_VAULT_PATH`, defaults to `~/ObsidianVault`).
+This skill performs **read-only by default** graph validation, OKF v0.3/v0.2 frontmatter schema verification, orphan detection, and link health checks across the local **Knowledge Compiler** Vault (`$OBSIDIAN_VAULT_PATH`, defaults to `~/ObsidianVault`). Write operations (`--fix`, migrations, deduplication, or `log.md` updates) are strictly opt-in and require explicit user approval.
 
 ---
 
@@ -17,7 +17,7 @@ This skill performs automated graph validation, OKF v0.3/v0.2 frontmatter schema
 - `/vault-lint` or `/lint`
 - Natural language triggers:
   - *"Check vault health"*
-  - *"Lint the Obsidian vault"*
+  - *"Lint the vault"*
   - *"Find broken links or orphan notes in the vault"*
   - *"Verify OKF schema compliance"*
 
@@ -30,32 +30,37 @@ This skill performs automated graph validation, OKF v0.3/v0.2 frontmatter schema
 │                       VAULT LINT EXECUTION PIPELINE                         │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                             │
-│  [Step 1: Automated Graph & Schema Scan]                                    │
-│  Run vault_lint.py across $OBSIDIAN_VAULT_PATH or ~/ObsidianVault           │
+│  [Step 1: Read-Only Graph & Schema Scan (Default)]                          │
+│  Run vault_lint.py without --fix (0 files modified)                         │
 │                                │                                            │
 │                                ▼                                            │
-│  [Step 2: Diagnostic Evaluation]                                            │
-│  Analyze broken links, orphan notes, schema defects & stale_after dates     │
+│  [Step 2: Diagnostic Report]                                                │
+│  Present broken links, orphans, schema defects & stale_after dates to user  │
 │                                │                                            │
 │                                ▼                                            │
-│  [Step 3: Automated Remediation]                                            │
-│  Auto-repair broken link aliases, index missing notes, fix escaped pipes   │
+│  [Step 3: Optional Remediation (Explicit User Approval Only)]               │
+│  Only run --fix / migrations / index edits if the user approves fixes       │
 │                                │                                            │
 │                                ▼                                            │
-│  [Step 4: Audit Trail Logging]                                              │
-│  Prepend audit summary to ObsidianVault/log.md                              │
+│  [Step 4: Optional Audit Trail Logging]                                     │
+│  If remediation was applied or logging requested, prepend entry to log.md   │
 │                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 1. Run Automated Linter, Strict Mode, Migration & Human Approval
-Execute the OKF v0.3/v0.2 vault linter script via `run_command` (OKF v0.3 bundle root `.`, compiled concepts in `wiki/`):
+### 1. Run Read-Only Linter First (Opt-In Flags for Fixes & Migration)
+Always start with a **read-only** audit (`0` files modified) before offering any write flags:
 ```bash
-# Standard health & OKF conformance audit (plus optional upstream spec check)
+# Default read-only health & OKF conformance audit (0 files modified)
 python3 <plugin_dir>/scripts/vault_lint.py "${OBSIDIAN_VAULT_PATH:-$HOME/ObsidianVault}" --check-okf-upstream
 
-# Strict CI / conformance mode (fails with exit 1 on stale_notes, orphan_notes, missing_from_index, legacy_sources_notes)
+# Strict CI / conformance mode (read-only; fails with exit 1 on stale_notes, orphan_notes, missing_from_index, legacy_sources_notes)
 python3 <plugin_dir>/scripts/vault_lint.py "${OBSIDIAN_VAULT_PATH:-$HOME/ObsidianVault}" --strict --json
+
+# Detect synthesis drift & plain-text unlinked mentions (read-only; fail strictly on stale_syntheses via --strict-drift)
+python3 <plugin_dir>/scripts/vault_lint.py "${OBSIDIAN_VAULT_PATH:-$HOME/ObsidianVault}" --mentions --strict-drift
+
+# --- Opt-in write commands (run ONLY after explicit user approval) ---
 
 # Repair escaped table pipes AND opt-in migrate legacy string sources to OKF {id, resource} objects
 python3 <plugin_dir>/scripts/vault_lint.py "${OBSIDIAN_VAULT_PATH:-$HOME/ObsidianVault}" --fix --migrate-sources
@@ -69,9 +74,6 @@ python3 <plugin_dir>/scripts/vault_lint.py "${OBSIDIAN_VAULT_PATH:-$HOME/Obsidia
 # Stamp explicit human verification onto a reviewed wiki/ note (Trust Tier: human-reviewed)
 python3 <plugin_dir>/scripts/vault_lint.py "${OBSIDIAN_VAULT_PATH:-$HOME/ObsidianVault}" \
   --approve-human wiki/concepts/MyNote.md --actor human:<username>
-
-# Detect synthesis drift & plain-text unlinked mentions (fail strictly on stale_syntheses via --strict-drift)
-python3 <plugin_dir>/scripts/vault_lint.py "${OBSIDIAN_VAULT_PATH:-$HOME/ObsidianVault}" --mentions --strict-drift
 
 # Two-phase deduplication: (1) generate read-only manifest, review & flip "approved": true, (2) apply with SHA-256 CAS
 python3 <plugin_dir>/scripts/vault_lint.py "${OBSIDIAN_VAULT_PATH:-$HOME/ObsidianVault}" --dedup-manifest /tmp/dedup_manifest.json
@@ -98,20 +100,21 @@ The linter verifies critical health metrics and computes graph structural insigh
    - **Cluster Cohesion**: Calculates subgraph density $\frac{2E}{V(V-1)}$ across directories to spot sparse conceptual clusters.
    - **Cross-Synthesis Recommendations**: Uses composite multi-signal scoring ($W = 3.0 \cdot \text{Direct} + 4.0 \cdot \text{SourceOverlap} + 1.5 \cdot \text{Adamic-Adar} + 1.0 \cdot \text{TypeAffinity}$) to recommend missing cross-domain syntheses.
 
-### 3. Automated Remediation
-- **Missing Index Entries**: Automatically add missing notes into the appropriate section in `index.md`.
-- **Table Pipe Invariant Violations**: Run `--fix` to repair escaped pipe characters inside markdown table links (replace `[[Target\|Alias]]` with `[[Target|Alias]]`).
-- **Legacy Sources Migration**: Run `--fix --migrate-sources` to deterministically upgrade legacy string `sources:` entries into `{id, resource}` mappings.
-- **Human Trust-Tier Approval**: Run `--approve-human <wiki-note-path>` after manual review to stamp `verified: [{ by: human:<id>, at: <UTC> }]`.
-- **Orphan & Wanted Pages Resolution**: Add reciprocal connections in corresponding concept or source summaries, or create high-priority notes listed in `wanted_pages`.
-- **Cross-Synthesis Creation**: When recommended by the 4-signal engine, suggest or create `wiki/synthesis/` notes bridging high-affinity topics.
+### 3. Optional Remediation (Explicit User Approval Required)
+A standard lint request is **strictly read-only** (`0` files modified). Present the audit findings above and only apply the following actions when the user explicitly requests or confirms them:
+- **Missing Index Entries**: Offer to add missing notes into the appropriate section in `index.md`.
+- **Table Pipe Invariant Violations**: Run `--fix` (when approved) to repair escaped pipe characters inside markdown table links (replace `[[Target\|Alias]]` with `[[Target|Alias]]`).
+- **Legacy Sources Migration**: Run `--fix --migrate-sources` (when approved) to deterministically upgrade legacy string `sources:` entries into `{id, resource}` mappings.
+- **Human Trust-Tier Approval**: Run `--approve-human <wiki-note-path>` after manual user review to stamp `verified: [{ by: human:<id>, at: <UTC> }]`.
+- **Orphan & Wanted Pages Resolution**: Suggest reciprocal connections or candidate notes listed in `wanted_pages` for user approval.
+- **Cross-Synthesis Creation**: When recommended by the 4-signal engine, propose `wiki/synthesis/` notes bridging high-affinity topics.
 
-### 4. Prepend Audit Entry to `log.md`
-Prepend a newest-first lint audit entry to `${OBSIDIAN_VAULT_PATH:-$HOME/ObsidianVault}/log.md` under today's `## YYYY-MM-DD` heading (reusing today's heading if already at the top, with no YAML frontmatter per OKF v0.3 §9):
+### 4. Optional Audit Entry in `log.md`
+When the user approves remediation writes or explicitly asks to log the audit, prepend a newest-first lint entry to `${OBSIDIAN_VAULT_PATH:-$HOME/ObsidianVault}/log.md` under today's `## YYYY-MM-DD` heading (reusing today's heading if already at the top, with no YAML frontmatter per OKF v0.3 §9):
 ```markdown
 ## YYYY-MM-DD
 
-- **lint** | Vault Health & 4-Signal Graph Audit: Scanned N notes across `wiki/`, `raw/`, and `index.md`; N resolved links, 0 broken links, 100% OKF compliance; Bridge Hubs: `<list of key hubs>`; Remediations: `<list of auto-repaired links or index entries>`.
+- **lint** | Vault Health & 4-Signal Graph Audit: Scanned N notes across `wiki/`, `raw/`, and `index.md`; N resolved links, 0 broken links, 100% OKF compliance; Bridge Hubs: `<list of key hubs>`; Remediations: `<list of approved repairs or index entries>`.
 ```
 
 ---
