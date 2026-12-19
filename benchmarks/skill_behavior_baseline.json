@@ -1,0 +1,205 @@
+{
+  "schema_version": "1.0",
+  "suite": "benchmarks/skill_behavior_eval.json",
+  "surface": "oss",
+  "baseline_version": "1.4.5",
+  "baseline_commit": "6a9264d",
+  "updated_at": "2026-12-19T11:34:31Z",
+  "thresholds": {
+    "min_pass_rate": 1.0,
+    "min_skills_passed": 8,
+    "min_cases_passed": 9
+  },
+  "skills": {
+    "vault-lint": {
+      "skill_path": "skills/vault-lint/SKILL.md",
+      "sha256": "02fc029ac0ee3da5a78da6c3780afe22e31b3923a84279bd55dc5464840bb7a2",
+      "utf8_bytes": 11079,
+      "passed": true
+    },
+    "vault-correct": {
+      "skill_path": "skills/vault-correct/SKILL.md",
+      "sha256": "2bf07054105f432d142175ca81f8d88edfa8f471a59e6575b5ac5133f9198720",
+      "utf8_bytes": 9514,
+      "passed": true
+    },
+    "vault-query": {
+      "skill_path": "skills/vault-query/SKILL.md",
+      "sha256": "e9d3071fb818d4240df1148dfee35f07d8809f3c3fb058bdd175ac13bc37737e",
+      "utf8_bytes": 9003,
+      "passed": true
+    },
+    "ingest": {
+      "skill_path": "skills/ingest/SKILL.md",
+      "sha256": "d5117cb92ad6a30f2893c966e1e5f4becd4f51b1c3ae8aa0b0ea3401a0677a7c",
+      "utf8_bytes": 9793,
+      "passed": true
+    },
+    "distill-session": {
+      "skill_path": "skills/distill-session/SKILL.md",
+      "sha256": "b1d87118f5219dbe47bf77c95a9c3a622214f2d5613324d3611949c65ab1a658",
+      "utf8_bytes": 10853,
+      "passed": true
+    },
+    "vault-share": {
+      "skill_path": "skills/vault-share/SKILL.md",
+      "sha256": "c86ea295c8e563e2ca88ce0a4fa772147427aa4567db628e449ff8dc7134d242",
+      "utf8_bytes": 8547,
+      "passed": true
+    },
+    "vault-pull": {
+      "skill_path": "skills/vault-pull/SKILL.md",
+      "sha256": "fa9d9994359129696c3a6acbfd34c1da17ceedd41711e880d54de0b8ed7c4610",
+      "utf8_bytes": 6351,
+      "passed": true
+    },
+    "wikiskill": {
+      "skill_path": "skills/wikiskill/SKILL.md",
+      "sha256": "ac91c9f2c2eedf2926aa962cd0ca21a378fa3345c9eee8f3fad91e292dbd9c1d",
+      "utf8_bytes": 9136,
+      "passed": true
+    }
+  },
+  "cases": {
+    "vault_lint_readonly_audit_reports_defects": {
+      "skill": "vault-lint",
+      "passed": true
+    },
+    "vault_lint_fix_table_pipes_and_upgrade_v03": {
+      "skill": "vault-lint",
+      "passed": true
+    },
+    "vault_correct_plan_then_apply_preserves_history_and_code": {
+      "skill": "vault-correct",
+      "passed": true
+    },
+    "vault_query_epistemic_deprecation_and_duplicate_guard": {
+      "skill": "vault-query",
+      "passed": true
+    },
+    "ingest_extract_local_markdown_source": {
+      "skill": "ingest",
+      "passed": true
+    },
+    "distill_session_updates_claim_previews_share_and_keeps_hooks_disabled": {
+      "skill": "distill-session",
+      "passed": true
+    },
+    "vault_share_dry_run_sanitizes_and_blocks_private_paths": {
+      "skill": "vault-share",
+      "passed": true
+    },
+    "vault_pull_dry_run_then_import_preserves_private_entities": {
+      "skill": "vault-pull",
+      "passed": true
+    },
+    "wikiskill_redacts_secrets_and_rejects_cheating_candidate": {
+      "skill": "wikiskill",
+      "passed": true
+    }
+  },
+  "historical_progression": [
+    {
+      "commit": "04ab8f6",
+      "label": "v1.1.3 (2026-11-17 initial OSS release)",
+      "pass_rate": 0.4118,
+      "skills_passed": 0,
+      "skills_total": 8,
+      "cases_passed": 7,
+      "cases_total": 9
+    },
+    {
+      "commit": "527e628",
+      "label": "v1.2.0 (2026-11-18 OKF v0.3 migration)",
+      "pass_rate": 0.4118,
+      "skills_passed": 0,
+      "skills_total": 8,
+      "cases_passed": 7,
+      "cases_total": 9
+    },
+    {
+      "commit": "8e64ac6",
+      "label": "v1.4.3 (2026-12-11 graph eval & 1-hop epistemic expansion)",
+      "pass_rate": 0.4706,
+      "skills_passed": 0,
+      "skills_total": 8,
+      "cases_passed": 8,
+      "cases_total": 9
+    },
+    {
+      "commit": "c4386c5",
+      "label": "v1.4.4 (2026-12-16 OKF v0.3 newest-first log.md alignment)",
+      "pass_rate": 0.7059,
+      "skills_passed": 3,
+      "skills_total": 8,
+      "cases_passed": 9,
+      "cases_total": 9
+    },
+    {
+      "commit": "31d31f4",
+      "label": "v1.4.5 (2026-12-18 universal multi-agent packaging)",
+      "pass_rate": 0.7059,
+      "skills_passed": 3,
+      "skills_total": 8,
+      "cases_passed": 9,
+      "cases_total": 9
+    },
+    {
+      "commit": "6a9264d",
+      "label": "v1.4.5 (2026-12-18 read-only previews & confirmation gates)",
+      "pass_rate": 1.0,
+      "skills_passed": 8,
+      "skills_total": 8,
+      "cases_passed": 9,
+      "cases_total": 9
+    }
+  ],
+  "live_agent_sxs": {
+    "measured_at": "2026-12-19",
+    "suite_cases": 17,
+    "skills_evaluated": [
+      "vault-lint",
+      "vault-correct",
+      "vault-query",
+      "ingest",
+      "distill-session",
+      "vault-share",
+      "vault-pull",
+      "wikiskill"
+    ],
+    "comparisons": [
+      {
+        "name": "v1.1.3_initial_vs_v1.4.5_current",
+        "baseline_commit": "04ab8f6",
+        "candidate_commit": "6a9264d",
+        "baseline_passed": 13,
+        "candidate_passed": 14,
+        "total_cases": 17,
+        "baseline_pass_rate": 0.7647,
+        "candidate_pass_rate": 0.8235,
+        "delta_pass_rate": 0.0588,
+        "baseline_turns": 206,
+        "candidate_turns": 202,
+        "baseline_tool_calls": 360,
+        "candidate_tool_calls": 352,
+        "highlights": "ingest improved from 0/1 to 1/1; fewer total model turns and tool calls across all 17 isolated cases."
+      },
+      {
+        "name": "v1.4.5_pre_pr33_vs_v1.4.5_post_pr33",
+        "baseline_commit": "31d31f4",
+        "candidate_commit": "6a9264d",
+        "baseline_passed": 15,
+        "candidate_passed": 15,
+        "total_cases": 17,
+        "baseline_pass_rate": 0.8824,
+        "candidate_pass_rate": 0.8824,
+        "delta_pass_rate": 0.0,
+        "baseline_turns": 229,
+        "candidate_turns": 224,
+        "baseline_tool_calls": 388,
+        "candidate_tool_calls": 380,
+        "highlights": "Zero regression from read-only preview and confirmation-gate hardening across all 6 updated skills (distill-session 2/2, vault-share 2/2, vault-pull 2/2, wikiskill 2/2, vault-lint 3/3, vault-correct 1/2) with fewer turns and tool calls."
+      }
+    ]
+  }
+}
