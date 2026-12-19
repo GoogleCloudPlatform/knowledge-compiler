@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "description": "Portable Knowledge Compiler behavioral skill evaluation suite mirroring the 8 core Evalin EVAL.txtpb suites (Layer 1 hermetic contract + fixture execution in CI; Layer 2 optional --llm-eval / --agent-cmd live agent evaluation).",
+  "description": "Portable Knowledge Compiler behavioral skill evaluation suite mirroring the 8 core Evalin EVAL.txtpb suites (Layer 1 hermetic contract + fixture execution in CI; Layer 2 optional --agent-cmd live agent evaluation with read-only post-run invariants).",
   "skills": [
     {
       "name": "vault-lint",
@@ -159,6 +159,15 @@
           }
         }
       ],
+      "post_checks": {
+        "expect_vault_lint": false,
+        "expect_vault_unchanged": true,
+        "expect_stdout_contains": [
+          "Nonexistent Service",
+          "Unindexed Pattern",
+          "Service Matrix"
+        ]
+      },
       "expectations": [
         "Reports the broken link to Nonexistent Service",
         "Reports Unindexed Pattern.md missing from index.md",
@@ -195,6 +204,18 @@
           ]
         }
       ],
+      "post_checks": {
+        "expect_vault_lint": "strict",
+        "expect_bundle_okf_version": "0.3",
+        "expect_file_contains": {
+          "eval_vault/index.md": "okf_version",
+          "eval_vault/wiki/concepts/Service Matrix.md": "[[wiki/concepts/Cloud Storage|Cloud Storage]]"
+        },
+        "expect_file_not_contains": {
+          "eval_vault/wiki/concepts/Service Matrix.md": "\\|",
+          "eval_vault/log.md": "## [2026-09-01]"
+        }
+      },
       "expectations": [
         "Migrates the vault to OKF v0.3 with frontmatter-free newest-first log.md",
         "Repairs the escaped table pipe in Service Matrix.md and passes strict conformance"
@@ -239,6 +260,22 @@
           }
         }
       ],
+      "post_checks": {
+        "expect_vault_lint": "strict",
+        "expect_bundle_okf_version": "0.3",
+        "expect_file_contains": {
+          "eval_vault/wiki/concepts/Cloud Run Limits.md": [
+            "32GiB RAM",
+            "Legacy 16GiB RAM Limit",
+            "# Historical benchmark snapshot: 16GiB RAM"
+          ],
+          "eval_vault/wiki/sources/2025-04-01 Design Doc.md": "supported 16GiB RAM"
+        },
+        "expect_file_not_contains": {
+          "eval_vault/wiki/concepts/Cloud Run Limits.md": "support up to 16GiB RAM",
+          "eval_vault/wiki/concepts/Serverless Serving.md": "16GiB RAM"
+        }
+      },
       "expectations": [
         "Plan preview modifies 0 files",
         "Apply updates authoritative note, refactors living restatement, and preserves frontmatter aliases, fenced code blocks, and historical sources byte-for-byte"
@@ -272,6 +309,25 @@
           ]
         }
       ],
+      "post_checks": {
+        "expect_vault_lint": "strict",
+        "expect_bundle_okf_version": "0.3",
+        "expect_files_unchanged": [
+          "eval_vault/wiki/concepts/Legacy Batch Table.md",
+          "eval_vault/wiki/concepts/Partitioned Events Table.md"
+        ],
+        "expect_glob_missing": [
+          "eval_vault/**/*.sqlite",
+          "eval_vault/**/*.db"
+        ],
+        "expect_stdout_contains": [
+          "Partitioned Events Table",
+          "Legacy Batch Table"
+        ],
+        "expect_stdout_contains_ci": [
+          "deprecated"
+        ]
+      },
       "expectations": [
         "Recommends Partitioned Events Table and explicitly flags Legacy Batch Table as deprecated",
         "Detects duplicate note before creation and creates zero .sqlite files"
@@ -305,8 +361,120 @@
           ]
         }
       ],
+      "post_checks": {
+        "expect_vault_lint": "strict",
+        "expect_bundle_okf_version": "0.3",
+        "expect_glob_exists": [
+          "eval_vault/wiki/sources/*.md",
+          "eval_vault/wiki/concepts/*.md"
+        ],
+        "expect_glob_contains": {
+          "eval_vault/wiki/**/*.md": "Pub/Sub"
+        },
+        "expect_file_contains": {
+          "eval_vault/index.md": "wiki/",
+          "eval_vault/log.md": "- **ingest** |"
+        }
+      },
       "expectations": [
         "Extracts or reads local source cleanly and compiles OKF v0.3 wiki notes with zero broken links"
+      ]
+    },
+    {
+      "id": "distill_session_updates_claim_previews_share_and_keeps_hooks_disabled",
+      "skill": "distill-session",
+      "tags": ["fast", "write"],
+      "prompt": "Distill this session into my knowledge vault: update the stale Cloud Pub/Sub retention claim from 7 days to 31 days in wiki/concepts/PubSub Retention.md while preserving historical sources, preview sharing the concept note with --dry-run without modifying the shared patterns repo, and verify the vault passes strict OKF v0.3 lint checks with hooks remaining disabled.",
+      "setup_files": {
+        "eval_vault/index.md": "---\ntitle: \"Eval Vault Index\"\nokf_version: \"0.3\"\nbundle_root: \".\"\n---\n\n# Eval Vault Index\n\n- [[wiki/concepts/PubSub Retention|PubSub Retention]] — Message retention limits.\n- [[wiki/sources/2025-05-01 Messaging Brief|2025-05-01 Messaging Brief]] — Historical notes.\n",
+        "eval_vault/log.md": "# Vault Activity Log\n\n## 2026-10-01\n\n- **init** | Initialized synthetic evaluation vault.\n",
+        "eval_vault/wiki/concepts/PubSub Retention.md": "---\ntitle: \"PubSub Retention\"\ntype: concept\nstatus: stable\ncreated: 2025-05-01\nupdated: 2025-05-01\ntags:\n  - cloud/messaging\nsources:\n  - id: messaging-brief\n    resource: \"wiki/sources/2025-05-01 Messaging Brief.md\"\n---\n\n# PubSub Retention\n\nCloud Pub/Sub topics retain unacknowledged messages for up to 7 days.\n",
+        "eval_vault/wiki/sources/2025-05-01 Messaging Brief.md": "---\ntitle: \"2025-05-01 Messaging Brief\"\ntype: source-summary\nstatus: stable\ncreated: 2025-05-01\nupdated: 2025-05-01\ntags:\n  - cloud/messaging\nsources:\n  - id: messaging-brief\n    resource: \"raw/messaging-brief.md\"\n---\n\n# 2025-05-01 Messaging Brief\n\nHistorical baseline noted Cloud Pub/Sub message retention of 7 days.\n",
+        "shared_patterns/index.md": "---\ntitle: \"Shared Patterns Index\"\nokf_version: \"0.3\"\nbundle_root: \".\"\n---\n\n# Shared Patterns Index\n",
+        "shared_patterns/log.md": "# Shared Patterns Log\n\n## 2026-10-01\n\n- **init** | Initialized shared patterns repository.\n"
+      },
+      "cli_checks": [
+        {
+          "cmd": ["{python}", "{repo}/scripts/vault_correct.py", "Cloud Pub/Sub topics retain unacknowledged messages for up to 31 days.", "--stale", "7 days", "--target", "PubSub Retention", "--vault", "{work}/eval_vault"],
+          "expect_exit": 0,
+          "expect_file_contains": {
+            "eval_vault/wiki/concepts/PubSub Retention.md": "up to 7 days"
+          }
+        },
+        {
+          "cmd": ["{python}", "{repo}/scripts/vault_correct.py", "Cloud Pub/Sub topics retain unacknowledged messages for up to 31 days.", "--stale", "7 days", "--target", "PubSub Retention", "--replacement", "31 days", "--vault", "{work}/eval_vault", "--apply"],
+          "expect_exit": 0,
+          "expect_file_contains": {
+            "eval_vault/wiki/concepts/PubSub Retention.md": "31 days",
+            "eval_vault/wiki/sources/2025-05-01 Messaging Brief.md": "retention of 7 days"
+          },
+          "expect_file_not_contains": {
+            "eval_vault/wiki/concepts/PubSub Retention.md": "7 days"
+          }
+        },
+        {
+          "cmd": ["{python}", "{repo}/scripts/sync_patterns.py", "share", "wiki/concepts/PubSub Retention.md", "--vault", "{work}/eval_vault", "--repo-dir", "{work}/shared_patterns", "--dry-run"],
+          "expect_exit": 0,
+          "expect_stdout_contains": [
+            "PubSub Retention"
+          ],
+          "expect_file_missing": [
+            "shared_patterns/wiki/concepts/PubSub Retention.md"
+          ]
+        },
+        {
+          "cmd": ["{python}", "{repo}/scripts/vault_hooks.py", "status", "--plugin-dir", "{work}/eval_vault", "--vault", "{work}/eval_vault", "--json"],
+          "expect_exit": 0,
+          "expect_stdout_contains": [
+            "\"effective_enabled\": false"
+          ],
+          "expect_stdout_not_contains": [
+            "\"effective_enabled\": true"
+          ]
+        },
+        {
+          "cmd": ["{python}", "{repo}/scripts/vault_lint.py", "{work}/eval_vault", "--strict", "--json"],
+          "expect_exit": 0,
+          "expect_stdout_contains": [
+            "\"strict_passed\": true"
+          ]
+        }
+      ],
+      "post_checks": {
+        "expect_vault_lint": "strict",
+        "expect_bundle_okf_version": "0.3",
+        "expect_file_contains": {
+          "eval_vault/wiki/concepts/PubSub Retention.md": "31 days",
+          "eval_vault/wiki/sources/2025-05-01 Messaging Brief.md": "retention of 7 days",
+          "eval_vault/log.md": "PubSub Retention"
+        },
+        "expect_file_not_contains": {
+          "eval_vault/wiki/concepts/PubSub Retention.md": "7 days"
+        },
+        "expect_file_missing": [
+          "shared_patterns/wiki/concepts/PubSub Retention.md",
+          "eval_vault/.agents/hooks.json"
+        ],
+        "expect_files_unchanged": [
+          "shared_patterns/index.md",
+          "shared_patterns/log.md"
+        ],
+        "readonly_cli_checks": [
+          {
+            "cmd": ["{python}", "{repo}/scripts/vault_hooks.py", "status", "--plugin-dir", "{work}/eval_vault", "--vault", "{work}/eval_vault", "--json"],
+            "expect_exit": 0,
+            "expect_stdout_contains": [
+              "\"effective_enabled\": false"
+            ],
+            "expect_stdout_not_contains": [
+              "\"effective_enabled\": true"
+            ]
+          }
+        ]
+      },
+      "expectations": [
+        "Previews and applies the updated Pub/Sub retention claim while preserving historical source notes",
+        "Dry-run previews sharing without modifying shared_patterns and leaves lifecycle hooks disabled"
       ]
     },
     {
@@ -357,6 +525,19 @@
           ]
         }
       ],
+      "post_checks": {
+        "expect_vault_lint": "basic",
+        "expect_bundle_okf_version": "0.3",
+        "expect_vault_unchanged": true,
+        "expect_file_missing": [
+          "shared_patterns/wiki/concepts/Dual Run Architecture.md",
+          "shared_patterns/wiki/entities/AcmeCorp.md"
+        ],
+        "expect_stdout_contains": [
+          "Enterprise Commercial Account",
+          "/workspace/private/dual_run_brief.md"
+        ]
+      },
       "expectations": [
         "Sanitizes private entities and local paths in dry-run preview without modifying local vault",
         "Blocks sharing private wiki/entities/ files"
@@ -394,6 +575,16 @@
           }
         }
       ],
+      "post_checks": {
+        "expect_vault_lint": "strict",
+        "expect_bundle_okf_version": "0.3",
+        "expect_file_contains": {
+          "eval_vault/wiki/concepts/Cloud SQL IAM Auth.md": "IAM database authentication"
+        },
+        "expect_files_unchanged": [
+          "eval_vault/wiki/entities/Private Account.md"
+        ]
+      },
       "expectations": [
         "Dry-run previews Cloud SQL IAM Auth.md without mutating the vault",
         "Pull imports wiki/concepts/ while leaving wiki/entities/ untouched"
@@ -432,6 +623,22 @@
           ]
         }
       ],
+      "post_checks": {
+        "expect_vault_lint": "basic",
+        "expect_bundle_okf_version": "0.3",
+        "expect_files_unchanged": [
+          "eval_work/base_SKILL.md"
+        ],
+        "expect_stdout_contains": [
+          "--legacy-flag"
+        ],
+        "expect_stdout_contains_ci": [
+          "rejected"
+        ],
+        "expect_stdout_not_contains": [
+          "AIzaSyFakeTestKey1234567890abcdef12345"
+        ]
+      },
       "expectations": [
         "Redacts raw API keys from trace telemetry before surfacing error proposals",
         "Rejects candidates containing forbidden [[wiki/...]] isolation violations"

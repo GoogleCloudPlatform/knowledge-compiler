@@ -118,6 +118,57 @@ Generated deterministically (`--scale-nodes 100,500`, `seed=42`) in an isolated 
 
 ---
 
+## Skill Behavioral Evaluation & Historical Baseline (`make skill-eval`)
+
+Alongside retrieval benchmarks (`make eval`), Knowledge Compiler enforces a two-layer behavioral evaluation harness (`scripts/skill_behavior_eval.py`, `benchmarks/skill_behavior_eval.json`, and pinned snapshot `benchmarks/skill_behavior_baseline.json`) across all **8 core `SKILL.md` workflows** (`vault-lint`, `vault-correct`, `vault-query`, `ingest`, `distill-session`, `vault-share`, `vault-pull`, `wikiskill`):
+
+- **Layer 1 (CI Strict Baseline Gate — Zero API Keys, ~3s):** Validates every `SKILL.md` behavioral contract (frontmatter, byte budget, required safety/CLI invariants, forbidden regressions), executes **9 isolated synthetic vault fixture cases covering all 8 skills**, and enforces a fail-closed SHA-256 snapshot lock (`--strict-baseline-hashes`) in `.github/workflows/ci.yml` so any edit to a core `SKILL.md` must explicitly re-evaluate and refresh `benchmarks/skill_behavior_baseline.json`.
+- **Layer 2 (Opt-In Live Agent Harness — `--agent-cmd` & Historical Git SxS `--compare-git`):** Runs any external coding agent CLI inside each isolated temp vault and verifies read-only post-run file, stdout, and `vault_lint.py` integrity checks, or evaluates multiple historical git commits side-by-side in clean detached worktrees.
+
+```bash
+# Run the strict CI behavioral + snapshot baseline gate locally
+make skill-eval
+
+# Compare skill contracts & CLI fixtures across historical git commits
+python3 scripts/skill_behavior_eval.py --compare-git 04ab8f6,c4386c5,31d31f4,HEAD
+
+# Intentionally refresh pinned SKILL.md hashes after validating a skill change
+make skill-eval-refresh
+
+# Layer 2 (Opt-In): Run a live coding agent CLI against all 9 isolated fixtures
+python3 scripts/skill_behavior_eval.py --agent-cmd 'gemini -p "{prompt}"'
+```
+
+### Historical OSS Skill Progression (`v1.1.3` -> `v1.4.5`)
+
+Measured deterministically via `scripts/skill_behavior_eval.py --compare-git` against the `v1.4.5` 17-check suite (`8` skill contracts + `9` isolated CLI fixture cases):
+
+<!-- mdformat off -->
+| Commit | Release Milestone | Overall | Skill Contracts | CLI Cases | Key Milestone Change |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| `04ab8f6` | `v1.1.3` (2026-11-17) | 41.2% | `0/8` | `7/9` | Initial open-source release (pre-OKF v0.3 migration & pre-epistemic expansion) |
+| `527e628` | `v1.2.0` (2026-11-18) | 41.2% | `0/8` | `7/9` | Native OKF v0.3 `--migrate-v03` support added |
+| `8e64ac6` | `v1.4.3` (2026-12-11) | 47.1% | `0/8` | `8/9` | 1-hop epistemic graph expansion (`--expand-hops 1`) & deprecation ranking |
+| `c4386c5` | `v1.4.4` (2026-12-16) | 70.6% | `3/8` | `9/9` | OKF v0.3 newest-first `log.md` aligned across scripts and skill prompts |
+| `31d31f4` | `v1.4.5` (2026-12-18) | 70.6% | `3/8` | `9/9` | Universal multi-agent packaging & cross-agent CLI resolution |
+| `6a9264d` | `v1.4.5` (2026-12-18) | **100.0%** | **`8/8`** | **`9/9`** | Read-only preview defaults, explicit confirmation gates & redacted trace analysis |
+<!-- mdformat on -->
+
+### Live End-to-End Agent Side-by-Side (SxS) Baseline (`17` Isolated Tasks, `2026-12-19`)
+
+Evaluated head-to-head with identical isolated temp vaults and simultaneous arms loading only the standalone `skills/` bundles from each historical commit (`0` unscored errors):
+
+<!-- mdformat off -->
+| Comparison | Baseline Arm | Candidate Arm | Pass Rate Delta | Model Turns | Tool Calls |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`v1.1.3` (`04ab8f6`) vs. `v1.4.5` (`6a9264d`)** | `13/17` (76.5%) | **`14/17` (82.4%)** | **+5.9 pp** (`ingest` `0/1` -> `1/1`) | 206 -> **202** | 360 -> **352** |
+| **Pre-PR `#33` (`31d31f4`) vs. Post-PR `#33` (`6a9264d`)** | `15/17` (88.2%) | **`15/17` (88.2%)** | **0.0 pp** (zero regression across all 6 hardened skills) | 229 -> **224** | 388 -> **380** |
+<!-- mdformat on -->
+
+*Standalone OSS skill baselines above intentionally run without global `rules/AGENTS.md` loaded; remaining standalone misses (`vault-correct` post-apply lint reminder and occasional `vault-query` synthesis `log.md` ordering) are tracked directly by this suite for future releases.*
+
+---
+
 ## Privacy & Air-Gap Guarantee
 
 `scripts/vault_eval.py` enforces a fail-closed local air-gap check (`check_personal_vault_airgap`): if `--vault` resolves to a personal local vault (`~/ObsidianVault` or `$OBSIDIAN_VAULT_PATH`), writing `--markdown-out` or `--json-out` inside any Git repository is blocked with exit code `2`. All public benchmark reports are generated strictly from clean-room `examples/starter-vault/` and deterministic synthetic fixtures.
