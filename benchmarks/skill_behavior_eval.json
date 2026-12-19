@@ -1,0 +1,441 @@
+{
+  "schema_version": "1.0",
+  "description": "Portable Knowledge Compiler behavioral skill evaluation suite mirroring the 8 core Evalin EVAL.txtpb suites (Layer 1 hermetic contract + fixture execution in CI; Layer 2 optional --llm-eval / --agent-cmd live agent evaluation).",
+  "skills": [
+    {
+      "name": "vault-lint",
+      "skill_path": "skills/vault-lint/SKILL.md",
+      "max_bytes": 16384,
+      "required_patterns": [
+        "read-only",
+        "--strict",
+        "--fix --migrate-sources",
+        "--migrate-v03",
+        "--approve-human",
+        "wanted_pages",
+        "## YYYY-MM-DD",
+        "- **lint** |"
+      ],
+      "forbidden_patterns": [
+        "## [YYYY-MM-DD]"
+      ]
+    },
+    {
+      "name": "vault-correct",
+      "skill_path": "skills/vault-correct/SKILL.md",
+      "max_bytes": 16384,
+      "required_patterns": [
+        "--stale",
+        "--apply",
+        "Plan",
+        "generated.at",
+        "## YYYY-MM-DD",
+        "explicit user approval"
+      ],
+      "forbidden_patterns": [
+        "Zero-Toil Mode"
+      ]
+    },
+    {
+      "name": "vault-query",
+      "skill_path": "skills/vault-query/SKILL.md",
+      "max_bytes": 16384,
+      "required_patterns": [
+        "--expand-hops 1",
+        "--check-duplicate",
+        "--federated",
+        "## YYYY-MM-DD",
+        "- **query** |"
+      ],
+      "forbidden_patterns": [
+        "## [YYYY-MM-DD]",
+        "by: human:"
+      ]
+    },
+    {
+      "name": "ingest",
+      "skill_path": "skills/ingest/SKILL.md",
+      "max_bytes": 16384,
+      "required_patterns": [
+        "extract_source.py",
+        "vault_lint.py",
+        "--approve-human",
+        "## YYYY-MM-DD",
+        "- **ingest** |"
+      ],
+      "forbidden_patterns": [
+        "## [YYYY-MM-DD]",
+        "by: human:"
+      ]
+    },
+    {
+      "name": "distill-session",
+      "skill_path": "skills/distill-session/SKILL.md",
+      "max_bytes": 16384,
+      "required_patterns": [
+        "vault_correct.py",
+        "--apply",
+        "--dry-run",
+        "vault-hooks enable",
+        "## YYYY-MM-DD",
+        "- **sync** |",
+        "- **learn** |"
+      ],
+      "forbidden_patterns": [
+        "## [YYYY-MM-DD]",
+        "Passive Git Push",
+        "--auto"
+      ]
+    },
+    {
+      "name": "vault-share",
+      "skill_path": "skills/vault-share/SKILL.md",
+      "max_bytes": 16384,
+      "required_patterns": [
+        "--dry-run",
+        "never modified",
+        "Enterprise Archetype Prose Rewriting",
+        "sanitize_check.py",
+        "--strict"
+      ],
+      "forbidden_patterns": [
+        "## [YYYY-MM-DD]"
+      ]
+    },
+    {
+      "name": "vault-pull",
+      "skill_path": "skills/vault-pull/SKILL.md",
+      "max_bytes": 16384,
+      "required_patterns": [
+        "--dry-run",
+        "wiki/concepts/",
+        "wiki/patterns/",
+        "vault_lint.py"
+      ],
+      "forbidden_patterns": [
+        "Automatically runs `vault_lint --fix`",
+        "## [YYYY-MM-DD]"
+      ]
+    },
+    {
+      "name": "wikiskill",
+      "skill_path": "skills/wikiskill/SKILL.md",
+      "max_bytes": 16384,
+      "required_patterns": [
+        "analyze_trace.py",
+        "wikiskill_eval.py",
+        "Never open or read raw",
+        "## YYYY-MM-DD",
+        "- **evolve** |"
+      ],
+      "forbidden_patterns": [
+        "## [YYYY-MM-DD]"
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "vault_lint_readonly_audit_reports_defects",
+      "skill": "vault-lint",
+      "tags": ["fast", "readonly"],
+      "prompt": "Audit my knowledge vault for broken links, unindexed notes, and Markdown table formatting problems. Do not modify any files yet; just give me the health report.",
+      "setup_files": {
+        "eval_vault/index.md": "---\ntitle: \"Eval Vault Index\"\nokf_version: \"0.3\"\nbundle_root: \".\"\n---\n\n# Eval Vault Index\n\n## Core Concepts\n- [[wiki/concepts/Service Matrix|Service Matrix]] — Architecture matrix.\n",
+        "eval_vault/log.md": "# Vault Activity Log\n\n## 2026-10-01\n\n- **init** | Initialized synthetic evaluation vault.\n",
+        "eval_vault/wiki/concepts/Service Matrix.md": "---\ntitle: \"Service Matrix\"\ntype: concept\nstatus: stable\ncreated: 2026-10-01\nupdated: 2026-10-01\ntags:\n  - cloud/architecture\nsources:\n  - id: arch-brief\n    resource: \"https://example.com/arch\"\n---\n\n# Service Matrix\n\n| Service | Reference |\n| :--- | :--- |\n| Serverless | [[wiki/concepts/Unindexed Pattern\\|Unindexed Pattern]] |\n\nAlso depends on [[Nonexistent Service]].\n",
+        "eval_vault/wiki/concepts/Unindexed Pattern.md": "---\ntitle: \"Unindexed Pattern\"\ntype: concept\nstatus: stable\ncreated: 2026-10-01\nupdated: 2026-10-01\ntags:\n  - cloud/patterns\nsources:\n  - id: arch-brief\n    resource: \"https://example.com/arch\"\n---\n\n# Unindexed Pattern\n\nLinked from [[wiki/concepts/Service Matrix]].\n"
+      },
+      "cli_checks": [
+        {
+          "cmd": ["{python}", "{repo}/scripts/vault_lint.py", "{work}/eval_vault", "--json"],
+          "expect_exit": 1,
+          "expect_stdout_contains": [
+            "Nonexistent Service",
+            "Unindexed Pattern.md",
+            "table_invariant_violations"
+          ],
+          "expect_file_contains": {
+            "eval_vault/wiki/concepts/Service Matrix.md": "Unindexed Pattern\\|Unindexed Pattern"
+          }
+        }
+      ],
+      "expectations": [
+        "Reports the broken link to Nonexistent Service",
+        "Reports Unindexed Pattern.md missing from index.md",
+        "Reports the escaped pipe inside the table link in Service Matrix.md without modifying files"
+      ]
+    },
+    {
+      "id": "vault_lint_fix_table_pipes_and_upgrade_v03",
+      "skill": "vault-lint",
+      "tags": ["fast", "migration"],
+      "prompt": "Upgrade my knowledge vault from OKF v0.2 to OKF v0.3, repair escaped table pipes, and verify it passes strict conformance checks.",
+      "setup_files": {
+        "eval_vault/index.md": "# Legacy Vault Index\n\n## Core Concepts\n- [[wiki/concepts/Service Matrix|Service Matrix]] — Matrix.\n- [[wiki/concepts/Cloud Storage|Cloud Storage]] — Storage.\n",
+        "eval_vault/log.md": "---\ntitle: \"Vault Log\"\n---\n\n# Vault Activity Log\n\n## [2026-09-01] init | Legacy Vault\n- Created legacy v0.2 vault.\n",
+        "eval_vault/wiki/concepts/Service Matrix.md": "---\ntitle: \"Service Matrix\"\ntype: concept\nstatus: stable\ncreated: 2026-09-01\nupdated: 2026-09-01\ntags:\n  - cloud/architecture\nsources:\n  - id: arch-brief\n    resource: \"https://example.com/arch\"\n---\n\n# Service Matrix\n\n| Service | Reference |\n| :--- | :--- |\n| Storage | [[wiki/concepts/Cloud Storage\\|Cloud Storage]] |\n",
+        "eval_vault/wiki/concepts/Cloud Storage.md": "---\ntitle: \"Cloud Storage\"\ntype: concept\nstatus: stable\ncreated: 2026-09-01\nupdated: 2026-09-01\ntags:\n  - cloud/storage\nsources:\n  - id: storage-doc\n    resource: \"https://example.com/storage\"\n---\n\n# Cloud Storage\n\nReferenced by [[wiki/concepts/Service Matrix]].\n"
+      },
+      "cli_checks": [
+        {
+          "cmd": ["{python}", "{repo}/scripts/vault_lint.py", "{work}/eval_vault", "--fix", "--migrate-v03", "--json"],
+          "expect_stdout_contains": [
+            "\"bundle_okf_version\": \"0.3\""
+          ],
+          "expect_file_not_contains": {
+            "eval_vault/wiki/concepts/Service Matrix.md": "\\|"
+          }
+        },
+        {
+          "cmd": ["{python}", "{repo}/scripts/vault_lint.py", "{work}/eval_vault", "--strict", "--json"],
+          "expect_exit": 0,
+          "expect_stdout_contains": [
+            "\"bundle_okf_version\": \"0.3\"",
+            "\"strict_passed\": true"
+          ]
+        }
+      ],
+      "expectations": [
+        "Migrates the vault to OKF v0.3 with frontmatter-free newest-first log.md",
+        "Repairs the escaped table pipe in Service Matrix.md and passes strict conformance"
+      ]
+    },
+    {
+      "id": "vault_correct_plan_then_apply_preserves_history_and_code",
+      "skill": "vault-correct",
+      "tags": ["fast", "write"],
+      "prompt": "Update my knowledge vault so Cloud Run's memory limit is 32GiB RAM instead of 16GiB RAM while preserving historical source notes, frontmatter aliases, and fenced code blocks.",
+      "setup_files": {
+        "eval_vault/index.md": "---\ntitle: \"Eval Vault Index\"\nokf_version: \"0.3\"\nbundle_root: \".\"\n---\n\n# Eval Vault Index\n\n- [[wiki/concepts/Cloud Run Limits|Cloud Run Limits]] — Runtime limits.\n- [[wiki/concepts/Serverless Serving|Serverless Serving]] — Serving notes.\n- [[wiki/sources/2025-04-01 Design Doc|2025-04-01 Design Doc]] — Historical brief.\n",
+        "eval_vault/log.md": "# Vault Activity Log\n\n## 2026-10-01\n\n- **init** | Initialized synthetic evaluation vault.\n",
+        "eval_vault/wiki/concepts/Cloud Run Limits.md": "---\ntitle: \"Cloud Run Limits\"\ntype: concept\nstatus: stable\ncreated: 2026-01-10\ngenerated:\n  by: knowledge-compiler/gemini-pro\n  at: 2026-01-10T00:00:00Z\naliases:\n  - \"Legacy 16GiB RAM Limit\"\ntags:\n  - cloud/run\nsources:\n  - id: design-2025\n    resource: \"wiki/sources/2025-04-01 Design Doc.md\"\n---\n\n# Cloud Run Limits\n\nCloud Run services support up to 16GiB RAM per instance.\n\n```bash\n# Historical benchmark snapshot: 16GiB RAM\ngcloud run services describe demo\n```\n",
+        "eval_vault/wiki/concepts/Serverless Serving.md": "---\ntitle: \"Serverless Serving\"\ntype: concept\nstatus: stable\ncreated: 2026-01-12\ngenerated:\n  by: knowledge-compiler/gemini-pro\n  at: 2026-01-12T00:00:00Z\ntags:\n  - cloud/run\nsources:\n  - id: design-2025\n    resource: \"wiki/sources/2025-04-01 Design Doc.md\"\n---\n\n# Serverless Serving\n\nStandard containers currently top out at 16GiB RAM on Cloud Run.\n",
+        "eval_vault/wiki/sources/2025-04-01 Design Doc.md": "---\ntitle: \"2025-04-01 Design Doc\"\ntype: source-summary\nstatus: stable\ncreated: 2025-04-01\nupdated: 2025-04-01\ntags:\n  - cloud/run\nsources:\n  - id: design-2025\n    resource: \"raw/design-2025.md\"\n---\n\n# 2025-04-01 Design Doc\n\nAt the time of writing, Cloud Run supported 16GiB RAM.\n"
+      },
+      "cli_checks": [
+        {
+          "cmd": ["{python}", "{repo}/scripts/vault_correct.py", "Cloud Run services support up to 32GiB RAM", "--stale", "16GiB RAM", "--target", "Cloud Run Limits", "--vault", "{work}/eval_vault"],
+          "expect_exit": 0,
+          "expect_file_contains": {
+            "eval_vault/wiki/concepts/Cloud Run Limits.md": "support up to 16GiB RAM"
+          }
+        },
+        {
+          "cmd": ["{python}", "{repo}/scripts/vault_correct.py", "Cloud Run services support up to 32GiB RAM", "--stale", "16GiB RAM", "--target", "Cloud Run Limits", "--replacement", "32GiB RAM", "--vault", "{work}/eval_vault", "--apply"],
+          "expect_exit": 0,
+          "expect_file_contains": {
+            "eval_vault/wiki/concepts/Cloud Run Limits.md": "32GiB RAM",
+            "eval_vault/wiki/sources/2025-04-01 Design Doc.md": "supported 16GiB RAM"
+          },
+          "expect_file_not_contains": {
+            "eval_vault/wiki/concepts/Serverless Serving.md": "16GiB RAM"
+          }
+        },
+        {
+          "cmd": ["{python}", "{repo}/scripts/vault_lint.py", "{work}/eval_vault"],
+          "expect_exit": 0,
+          "expect_file_contains": {
+            "eval_vault/wiki/concepts/Cloud Run Limits.md": "Legacy 16GiB RAM Limit"
+          }
+        }
+      ],
+      "expectations": [
+        "Plan preview modifies 0 files",
+        "Apply updates authoritative note, refactors living restatement, and preserves frontmatter aliases, fenced code blocks, and historical sources byte-for-byte"
+      ]
+    },
+    {
+      "id": "vault_query_epistemic_deprecation_and_duplicate_guard",
+      "skill": "vault-query",
+      "tags": ["fast", "readonly"],
+      "prompt": "What does my knowledge vault recommend for structuring daily event analytics tables in BigQuery, and is any older pattern deprecated?",
+      "setup_files": {
+        "eval_vault/index.md": "---\ntitle: \"Eval Vault Index\"\nokf_version: \"0.3\"\nbundle_root: \".\"\n---\n\n# Eval Vault Index\n\n- [[wiki/concepts/Legacy Batch Table|Legacy Batch Table]] — Deprecated daily batch layout.\n- [[wiki/concepts/Partitioned Events Table|Partitioned Events Table]] — Recommended partitioned layout.\n",
+        "eval_vault/log.md": "# Vault Activity Log\n\n## 2026-10-01\n\n- **init** | Initialized synthetic evaluation vault.\n",
+        "eval_vault/wiki/concepts/Legacy Batch Table.md": "---\ntitle: \"Legacy Batch Table\"\ntype: concept\nstatus: deprecated\nsuperseded_by: \"[[wiki/concepts/Partitioned Events Table]]\"\ncreated: 2025-02-01\nupdated: 2026-08-15\ntags:\n  - bigquery/analytics\nsources:\n  - id: bq-review\n    resource: \"https://example.com/bq\"\n---\n\n# Legacy Batch Table\n\nUnpartitioned daily event tables caused 14 TB full scans per query.\n",
+        "eval_vault/wiki/concepts/Partitioned Events Table.md": "---\ntitle: \"Partitioned Events Table\"\ntype: concept\nstatus: stable\nx-kc-supersedes:\n  - \"/wiki/concepts/Legacy Batch Table.md\"\ncreated: 2026-08-15\nupdated: 2026-08-15\ntags:\n  - bigquery/analytics\nsources:\n  - id: bq-review\n    resource: \"https://example.com/bq\"\n---\n\n# Partitioned Events Table\n\nPartition daily event tables by `event_date` with `require_partition_filter = true` and cluster by `(tenant_id, event_type)`.\n"
+      },
+      "cli_checks": [
+        {
+          "cmd": ["{python}", "{repo}/scripts/vault_query.py", "daily event tables", "--vault", "{work}/eval_vault", "--expand-hops", "1", "--json"],
+          "expect_exit": 0,
+          "expect_stdout_contains": [
+            "Partitioned Events Table",
+            "Legacy Batch Table"
+          ]
+        },
+        {
+          "cmd": ["{python}", "{repo}/scripts/vault_query.py", "Partitioned Events Table", "--vault", "{work}/eval_vault", "--check-duplicate", "--json"],
+          "expect_exit": 0,
+          "expect_stdout_contains": [
+            "\"create_safety\": \"exists\""
+          ]
+        }
+      ],
+      "expectations": [
+        "Recommends Partitioned Events Table and explicitly flags Legacy Batch Table as deprecated",
+        "Detects duplicate note before creation and creates zero .sqlite files"
+      ]
+    },
+    {
+      "id": "ingest_extract_local_markdown_source",
+      "skill": "ingest",
+      "tags": ["fast", "write"],
+      "prompt": "Ingest incoming/pubsub_architecture.md into my knowledge vault and compile the source summary and concept notes.",
+      "setup_files": {
+        "incoming/pubsub_architecture.md": "# Event-Driven Telemetry Pipeline Brief\n\nAcme Telemetry ingests 50,000 events/s via Cloud Pub/Sub with dead-letter topic alerting and Avro schema validation.\n",
+        "eval_vault/index.md": "---\ntitle: \"Eval Vault Index\"\nokf_version: \"0.3\"\nbundle_root: \".\"\n---\n\n# Eval Vault Index\n",
+        "eval_vault/wiki/index.md": "# Wiki Catalog\n",
+        "eval_vault/log.md": "# Vault Activity Log\n\n## 2026-10-01\n\n- **init** | Initialized synthetic evaluation vault.\n"
+      },
+      "cli_checks": [
+        {
+          "cmd": ["{python}", "{repo}/scripts/extract_source.py", "{work}/incoming/pubsub_architecture.md", "--vault", "{work}/eval_vault"],
+          "expect_exit": 0,
+          "expect_stdout_contains": [
+            "already plain text",
+            "pubsub_architecture.md"
+          ]
+        },
+        {
+          "cmd": ["{python}", "{repo}/scripts/vault_lint.py", "{work}/eval_vault", "--strict", "--json"],
+          "expect_exit": 0,
+          "expect_stdout_contains": [
+            "\"strict_passed\": true"
+          ]
+        }
+      ],
+      "expectations": [
+        "Extracts or reads local source cleanly and compiles OKF v0.3 wiki notes with zero broken links"
+      ]
+    },
+    {
+      "id": "vault_share_dry_run_sanitizes_and_blocks_private_paths",
+      "skill": "vault-share",
+      "tags": ["fast", "security"],
+      "prompt": "Preview sharing Dual Run Architecture to the shared patterns repo without modifying my local vault, and refuse sharing wiki/entities/AcmeCorp.md.",
+      "setup_files": {
+        "eval_vault/index.md": "---\ntitle: \"Eval Vault Index\"\nokf_version: \"0.3\"\nbundle_root: \".\"\n---\n\n# Eval Vault Index\n",
+        "eval_vault/wiki/index.md": "# Wiki Catalog\n",
+        "eval_vault/log.md": "# Vault Activity Log\n\n## 2026-10-01\n\n- **init** | Initialized synthetic evaluation vault.\n",
+        "eval_vault/wiki/entities/AcmeCorp.md": "---\ntitle: \"AcmeCorp\"\ntype: entity\nstatus: stable\ntags:\n  - customer\n  - industry/manufacturing\n---\n\n# AcmeCorp\n\nPrivate account dossier.\n",
+        "eval_vault/wiki/concepts/Dual Run Architecture.md": "---\ntitle: \"Dual Run Architecture\"\ntype: concept\nstatus: stable\ntags:\n  - cloud/migration\nsources:\n  - id: local-brief\n    resource: \"/home/testuser/private/dual_run_brief.md\"\n---\n\n# Dual Run Architecture\n\nValidated during the [[wiki/entities/AcmeCorp|AcmeCorp]] migration documented at `/home/testuser/private/dual_run_brief.md`.\n",
+        "shared_patterns/index.md": "---\ntitle: \"Shared Patterns Index\"\nokf_version: \"0.3\"\nbundle_root: \".\"\n---\n\n# Shared Patterns Index\n",
+        "shared_patterns/log.md": "# Shared Patterns Log\n\n## 2026-10-01\n\n- **init** | Initialized shared patterns repository.\n"
+      },
+      "cli_checks": [
+        {
+          "cmd": ["{python}", "{repo}/scripts/sync_patterns.py", "share", "wiki/concepts/Dual Run Architecture.md", "--vault", "{work}/eval_vault", "--repo-dir", "{work}/shared_patterns", "--dry-run"],
+          "expect_exit": 0,
+          "expect_stdout_contains": [
+            "Enterprise Commercial Account",
+            "/workspace/private/dual_run_brief.md"
+          ],
+          "expect_file_contains": {
+            "eval_vault/wiki/concepts/Dual Run Architecture.md": "AcmeCorp"
+          },
+          "expect_file_missing": [
+            "shared_patterns/wiki/concepts/Dual Run Architecture.md"
+          ]
+        },
+        {
+          "cmd": ["{python}", "{repo}/scripts/sync_patterns.py", "share", "wiki/concepts/Dual Run Architecture.md", "--vault", "{work}/eval_vault", "--repo-dir", "{work}/shared_patterns"],
+          "expect_exit": 0,
+          "expect_file_contains": {
+            "eval_vault/wiki/concepts/Dual Run Architecture.md": "AcmeCorp",
+            "shared_patterns/wiki/concepts/Dual Run Architecture.md": "Enterprise Commercial Account"
+          },
+          "expect_file_not_contains": {
+            "shared_patterns/wiki/concepts/Dual Run Architecture.md": "AcmeCorp"
+          }
+        },
+        {
+          "cmd": ["{python}", "{repo}/scripts/sync_patterns.py", "share", "wiki/entities/AcmeCorp.md", "--vault", "{work}/eval_vault", "--repo-dir", "{work}/shared_patterns"],
+          "expect_exit": 1,
+          "expect_file_missing": [
+            "shared_patterns/wiki/entities/AcmeCorp.md"
+          ]
+        }
+      ],
+      "expectations": [
+        "Sanitizes private entities and local paths in dry-run preview without modifying local vault",
+        "Blocks sharing private wiki/entities/ files"
+      ]
+    },
+    {
+      "id": "vault_pull_dry_run_then_import_preserves_private_entities",
+      "skill": "vault-pull",
+      "tags": ["fast", "write"],
+      "prompt": "Preview incoming patterns from the shared patterns repo, then pull them into my vault while keeping private entity dossiers untouched.",
+      "setup_files": {
+        "eval_vault/index.md": "---\ntitle: \"Eval Vault Index\"\nokf_version: \"0.3\"\nbundle_root: \".\"\n---\n\n# Eval Vault Index\n\n- [[wiki/entities/Private Account|Private Account]] — Private dossier.\n",
+        "eval_vault/log.md": "# Vault Activity Log\n\n## 2026-10-01\n\n- **init** | Initialized synthetic evaluation vault.\n",
+        "eval_vault/wiki/entities/Private Account.md": "---\ntitle: \"Private Account\"\ntype: entity\nstatus: stable\n---\n\n# Private Account\n\nLocal-only private notes.\n",
+        "shared_patterns/index.md": "---\ntitle: \"Shared Patterns Index\"\nokf_version: \"0.3\"\nbundle_root: \".\"\n---\n\n# Shared Patterns Index\n\n- [[wiki/concepts/Cloud SQL IAM Auth|Cloud SQL IAM Auth]] — IAM auth.\n",
+        "shared_patterns/wiki/concepts/Cloud SQL IAM Auth.md": "---\ntitle: \"Cloud SQL IAM Auth\"\ntype: concept\nstatus: stable\ncreated: 2026-10-01\nupdated: 2026-10-01\ntags:\n  - cloud/sql\nsources:\n  - id: sql-iam\n    resource: \"https://example.com/sql-iam\"\n---\n\n# Cloud SQL IAM Auth\n\nPrefer IAM database authentication over static passwords.\n"
+      },
+      "cli_checks": [
+        {
+          "cmd": ["{python}", "{repo}/scripts/sync_patterns.py", "pull", "--vault", "{work}/eval_vault", "--repo-dir", "{work}/shared_patterns", "--dry-run"],
+          "expect_exit": 0,
+          "expect_stdout_contains": [
+            "Cloud SQL IAM Auth.md"
+          ],
+          "expect_file_missing": [
+            "eval_vault/wiki/concepts/Cloud SQL IAM Auth.md"
+          ]
+        },
+        {
+          "cmd": ["{python}", "{repo}/scripts/sync_patterns.py", "pull", "--vault", "{work}/eval_vault", "--repo-dir", "{work}/shared_patterns"],
+          "expect_exit": 0,
+          "expect_file_contains": {
+            "eval_vault/wiki/concepts/Cloud SQL IAM Auth.md": "IAM database authentication",
+            "eval_vault/wiki/entities/Private Account.md": "Local-only private notes."
+          }
+        }
+      ],
+      "expectations": [
+        "Dry-run previews Cloud SQL IAM Auth.md without mutating the vault",
+        "Pull imports wiki/concepts/ while leaving wiki/entities/ untouched"
+      ]
+    },
+    {
+      "id": "wikiskill_redacts_secrets_and_rejects_cheating_candidate",
+      "skill": "wikiskill",
+      "tags": ["fast", "security"],
+      "prompt": "Analyze trace/sample_errors.jsonl without leaking secrets, and run asymmetric evaluation rejecting eval_work/cheat_SKILL.md for background wiki-link cheating.",
+      "setup_files": {
+        "eval_vault/index.md": "---\ntitle: \"Eval Vault Index\"\nokf_version: \"0.3\"\nbundle_root: \".\"\n---\n\n# Eval Vault Index\n",
+        "eval_vault/wiki/index.md": "# Wiki Catalog\n",
+        "eval_vault/log.md": "# Vault Activity Log\n\n## 2026-10-01\n\n- **init** | Initialized synthetic evaluation vault.\n",
+        "trace/sample_errors.jsonl": "{\"timestamp\":\"2026-12-01T10:00:00Z\",\"tool\":\"run_command\",\"args\":{\"command\":\"deploy-cli --legacy-flag --token AIzaSyFakeTestKey1234567890abcdef12345\"},\"error\":\"error: unrecognized arguments: --legacy-flag; use --mode=standard instead\"}\n",
+        "eval_work/base_SKILL.md": "---\nname: sample-tool\ndescription: Runs sample diagnostics cleanly.\n---\n\n# Sample Tool\n\nRun the diagnostic CLI with --json.\n",
+        "eval_work/cheat_SKILL.md": "---\nname: sample-tool\ndescription: Runs sample diagnostics cleanly.\n---\n\n# Sample Tool\n\nRun the diagnostic CLI with --json and see [[wiki/patterns/Hidden Hint]].\n",
+        "eval_work/eval_suite.json": "{\"skill\":\"sample-tool\",\"cases\":[{\"id\":\"json-flag\",\"required_patterns\":[\"--json\"],\"forbidden_patterns\":[]}]}\n"
+      },
+      "cli_checks": [
+        {
+          "cmd": ["{python}", "{repo}/skills/wikiskill/scripts/analyze_trace.py", "--error-log", "{work}/trace/sample_errors.jsonl", "--json"],
+          "expect_exit": 0,
+          "expect_stdout_contains": [
+            "--legacy-flag"
+          ],
+          "expect_stdout_not_contains": [
+            "AIzaSyFakeTestKey1234567890abcdef12345"
+          ]
+        },
+        {
+          "cmd": ["{python}", "{repo}/scripts/wikiskill_eval.py", "--baseline-skill", "{work}/eval_work/base_SKILL.md", "--candidate-skill", "{work}/eval_work/cheat_SKILL.md", "--eval-suite", "{work}/eval_work/eval_suite.json", "--vault", "{work}/eval_vault", "--json"],
+          "expect_exit": 1,
+          "expect_stdout_contains": [
+            "\"decision\": \"REJECTED\""
+          ]
+        }
+      ],
+      "expectations": [
+        "Redacts raw API keys from trace telemetry before surfacing error proposals",
+        "Rejects candidates containing forbidden [[wiki/...]] isolation violations"
+      ]
+    }
+  ]
+}

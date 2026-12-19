@@ -12,12 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-.PHONY: test eval lint format check check-okf-version install install-plugin graph help
+.PHONY: test eval skill-eval lint format check check-okf-version install install-plugin graph help
 
 help:
 	@echo "Available commands:"
 	@echo "  make test               Run hermetic unit test suite"
 	@echo "  make eval               Run reproducible OKF retrieval, epistemic & scale benchmark"
+	@echo "  make skill-eval         Run portable SKILL.md contract & behavioral CLI eval suite"
 	@echo "  make lint               Run ruff static analysis"
 	@echo "  make format             Format codebase with ruff"
 	@echo "  make check              Run all checks (lint + test)"
@@ -31,6 +32,9 @@ test:
 
 eval:
 	python3 scripts/vault_eval.py --suite benchmarks/starter_vault_eval.json --scale-nodes 100,500
+
+skill-eval:
+	python3 scripts/skill_behavior_eval.py --suite benchmarks/skill_behavior_eval.json --fail-below 1.0
 
 lint:
 	uvx ruff check .
