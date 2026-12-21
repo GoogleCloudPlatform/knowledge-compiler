@@ -23,6 +23,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 import sys
@@ -39,6 +40,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 import analyze_trace  # noqa: E402
 import init_vault  # noqa: E402
 import install_plugin  # noqa: E402
+import skill_behavior_eval  # noqa: E402
 import sync_patterns  # noqa: E402
 import vault_graph  # noqa: E402
 import vault_hooks  # noqa: E402
@@ -651,6 +653,214 @@ class TestV110Features(unittest.TestCase):
         self.assertFalse(
             (minimal_target / "sidecars" / "vault_graph" / "sidecar.json").exists()
         )
+
+    def test_install_global_plugin_prefers_canonical_skills_and_passes_contracts(self) -> None:
+        home_dir = self.tmp_dir / "home_skill_contracts"
+        home_dir.mkdir(parents=True)
+        plugin_dir = self.tmp_dir / "installed_plugin_contracts"
+
+        res = install_plugin.install_global_plugin(
+            repo_root=REPO_ROOT,
+            target_plugin_dir=plugin_dir,
+            home_dir=home_dir,
+        )
+        self.assertTrue(res["success"])
+
+        suite = json.loads(
+            (REPO_ROOT / "benchmarks" / "skill_behavior_eval.json").read_text(encoding="utf-8")
+        )
+        baseline = json.loads(
+            (REPO_ROOT / "benchmarks" / "skill_behavior_baseline.json").read_text(encoding="utf-8")
+        )
+        contracts = skill_behavior_eval._evaluate_skill_contracts(plugin_dir, suite["skills"])
+        self.assertEqual(len(contracts), 8)
+        self.assertTrue(
+            all(item["passed"] for item in contracts),
+            msg=json.dumps(contracts, indent=2),
+        )
+        drift = [
+            item["skill"]
+            for item in contracts
+            if item["sha256"] != baseline["skills"][item["skill"]]["sha256"]
+        ]
+        self.assertEqual(drift, [])
+
+        # Synthetic repo containing both canonical skills/ and stale .agents/skills/
+        # must install canonical skills/; fallback applies only when skills/ has none.
+        dual_repo = self.tmp_dir / "dual_skills_repo"
+        (dual_repo / "scripts" / "hooks").mkdir(parents=True)
+        (dual_repo / "skills" / "ingest").mkdir(parents=True)
+        (dual_repo / ".agents" / "skills" / "ingest").mkdir(parents=True)
+        (dual_repo / "skills" / "ingest" / "SKILL.md").write_text(
+            "---\nname: ingest\ndescription: Canonical skill.\n---\nCANONICAL_MARKER\n",
+            encoding="utf-8",
+        )
+        (dual_repo / ".agents" / "skills" / "ingest" / "SKILL.md").write_text(
+            "---\nname: ingest\ndescription: Legacy stale skill.\n---\nSTALE_MARKER\n",
+            encoding="utf-8",
+        )
+        dual_out = self.tmp_dir / "dual_plugin_out"
+        dual_res = install_plugin.install_global_plugin(
+            repo_root=dual_repo,
+            target_plugin_dir=dual_out,
+            home_dir=home_dir,
+        )
+        self.assertTrue(dual_res["success"])
+        installed_ingest = (dual_out / "skills" / "ingest" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("CANONICAL_MARKER", installed_ingest)
+        self.assertNotIn("STALE_MARKER", installed_ingest)
+
+        # Legacy-only repo without canonical skills/ still falls back cleanly.
+        legacy_repo = self.tmp_dir / "legacy_only_repo"
+        (legacy_repo / "scripts" / "hooks").mkdir(parents=True)
+        (legacy_repo / ".agents" / "skills" / "ingest").mkdir(parents=True)
+        (legacy_repo / ".agents" / "skills" / "ingest" / "SKILL.md").write_text(
+            "---\nname: ingest\ndescription: Legacy fallback skill.\n---\nLEGACY_FALLBACK\n",
+            encoding="utf-8",
+        )
+        legacy_out = self.tmp_dir / "legacy_plugin_out"
+        legacy_res = install_plugin.install_global_plugin(
+            repo_root=legacy_repo,
+            target_plugin_dir=legacy_out,
+            home_dir=home_dir,
+        )
+        self.assertTrue(legacy_res["success"])
+        self.assertIn(
+            "LEGACY_FALLBACK",
+            (legacy_out / "skills" / "ingest" / "SKILL.md").read_text(encoding="utf-8"),
+        )
+
+    def test_install_global_plugin_succeeds_against_readonly_repo_root(self) -> None:
+        ro_repo = self.tmp_dir / "readonly_repo"
+        (ro_repo / "scripts" / "hooks").mkdir(parents=True)
+        (ro_repo / "rules").mkdir(parents=True)
+        (ro_repo / "assets").mkdir(parents=True)
+        (ro_repo / "sidecars" / "vault_graph").mkdir(parents=True)
+        (ro_repo / "skills" / "ingest" / "scripts").mkdir(parents=True)
+        (ro_repo / "skills" / "wikiskill" / "scripts").mkdir(parents=True)
+        (ro_repo / ".agents" / "skills" / "ingest" / "scripts").mkdir(parents=True)
+        (ro_repo / ".agents" / "skills" / "wikiskill" / "scripts").mkdir(parents=True)
+
+        canonical_extract = "# canonical extract_source sentinel\n"
+        canonical_trace = "# canonical analyze_trace sentinel\n"
+        stale_embedded = "# stale embedded copy that must never be written in repo_root\n"
+        (ro_repo / "scripts" / "extract_source.py").write_text(canonical_extract, encoding="utf-8")
+        (ro_repo / "scripts" / "analyze_trace.py").write_text(canonical_trace, encoding="utf-8")
+        (ro_repo / "scripts" / "hooks" / "session_sync.py").write_text("# hook\n", encoding="utf-8")
+        (ro_repo / "rules" / "AGENTS.md").write_text("# Rule\n", encoding="utf-8")
+        (ro_repo / "STABILITY.md").write_text("# Stability\n", encoding="utf-8")
+        (ro_repo / "assets" / "logo.svg").write_text("<svg/>\n", encoding="utf-8")
+        (ro_repo / "sidecars" / "vault_graph" / "launcher.mjs").write_text("// launcher\n", encoding="utf-8")
+        (ro_repo / "sidecars" / "vault_graph" / "server.py").write_text("# server\n", encoding="utf-8")
+        (ro_repo / "skills" / "ingest" / "SKILL.md").write_text(
+            "---\nname: ingest\ndescription: Synthetic ingest.\n---\n", encoding="utf-8"
+        )
+        (ro_repo / "skills" / "wikiskill" / "SKILL.md").write_text(
+            "---\nname: wikiskill\ndescription: Synthetic wikiskill.\n---\n", encoding="utf-8"
+        )
+        for rel_embedded in (
+            "skills/ingest/scripts/extract_source.py",
+            "skills/wikiskill/scripts/analyze_trace.py",
+            ".agents/skills/ingest/scripts/extract_source.py",
+            ".agents/skills/wikiskill/scripts/analyze_trace.py",
+        ):
+            (ro_repo / rel_embedded).write_text(stale_embedded, encoding="utf-8")
+
+        home_dir = self.tmp_dir / "home_readonly"
+        home_dir.mkdir(parents=True)
+        plugin_dir = self.tmp_dir / "plugin_from_readonly"
+
+        _strip_write_bits(ro_repo)
+        try:
+            # Verify both initial install and idempotent upgrade succeed on read-only repo_root.
+            res1 = install_plugin.install_global_plugin(
+                repo_root=ro_repo,
+                target_plugin_dir=plugin_dir,
+                home_dir=home_dir,
+            )
+            res2 = install_plugin.install_global_plugin(
+                repo_root=ro_repo,
+                target_plugin_dir=plugin_dir,
+                home_dir=home_dir,
+            )
+            self.assertTrue(res1["success"])
+            self.assertTrue(res2["success"])
+            self.assertEqual(
+                (plugin_dir / "skills" / "ingest" / "scripts" / "extract_source.py").read_text(
+                    encoding="utf-8"
+                ),
+                canonical_extract,
+            )
+            self.assertEqual(
+                (plugin_dir / "skills" / "wikiskill" / "scripts" / "analyze_trace.py").read_text(
+                    encoding="utf-8"
+                ),
+                canonical_trace,
+            )
+        finally:
+            _restore_write_bits(ro_repo)
+
+        # repo_root embedded copies must remain completely untouched.
+        for rel_embedded in (
+            "skills/ingest/scripts/extract_source.py",
+            "skills/wikiskill/scripts/analyze_trace.py",
+            ".agents/skills/ingest/scripts/extract_source.py",
+            ".agents/skills/wikiskill/scripts/analyze_trace.py",
+        ):
+            self.assertEqual(
+                (ro_repo / rel_embedded).read_text(encoding="utf-8"),
+                stale_embedded,
+                msg=f"install_global_plugin unexpectedly mutated repo_root/{rel_embedded}",
+            )
+
+    def test_sync_repo_marketplace_bundle_preserves_canonical_skills(self) -> None:
+        sync_repo = self.tmp_dir / "sync_bundle_repo"
+        shutil.copytree(REPO_ROOT / "skills", sync_repo / "skills")
+        shutil.copytree(REPO_ROOT / "scripts", sync_repo / "scripts")
+        if (REPO_ROOT / ".agents" / "skills").is_dir():
+            shutil.copytree(REPO_ROOT / ".agents" / "skills", sync_repo / ".agents" / "skills")
+        else:
+            stale_lint = sync_repo / ".agents" / "skills" / "vault-lint"
+            stale_lint.mkdir(parents=True)
+            (stale_lint / "SKILL.md").write_text(
+                "---\nname: vault-lint\ndescription: Stale legacy skill.\n---\n"
+                "## [YYYY-MM-DD] stale legacy heading\n",
+                encoding="utf-8",
+            )
+
+        sync_res = install_plugin.sync_repo_marketplace_bundle(repo_root=sync_repo)
+        self.assertIn("vault-lint", sync_res["synced_skills"])
+        self.assertIn("ingest", sync_res["synced_skills"])
+
+        suite = json.loads(
+            (REPO_ROOT / "benchmarks" / "skill_behavior_eval.json").read_text(encoding="utf-8")
+        )
+        baseline = json.loads(
+            (REPO_ROOT / "benchmarks" / "skill_behavior_baseline.json").read_text(encoding="utf-8")
+        )
+        contracts = skill_behavior_eval._evaluate_skill_contracts(sync_repo, suite["skills"])
+        self.assertEqual(len(contracts), 8)
+        self.assertTrue(
+            all(item["passed"] for item in contracts),
+            msg=json.dumps(contracts, indent=2),
+        )
+        drift = [
+            item["skill"]
+            for item in contracts
+            if item["sha256"] != baseline["skills"][item["skill"]]["sha256"]
+        ]
+        self.assertEqual(drift, [])
+
+        # Bootstrapping a legacy repo without canonical skills/ still copies .agents/skills/.
+        bootstrap_repo = self.tmp_dir / "sync_bootstrap_repo"
+        (bootstrap_repo / ".agents" / "skills" / "ingest").mkdir(parents=True)
+        (bootstrap_repo / ".agents" / "skills" / "ingest" / "SKILL.md").write_text(
+            "---\nname: ingest\ndescription: Bootstrapped legacy skill.\n---\n",
+            encoding="utf-8",
+        )
+        boot_res = install_plugin.sync_repo_marketplace_bundle(repo_root=bootstrap_repo)
+        self.assertEqual(boot_res["synced_skills"], ["ingest"])
+        self.assertTrue((bootstrap_repo / "skills" / "ingest" / "SKILL.md").is_file())
 
     def test_vault_hooks_main_enable_without_plugin_dir_targets_installed_global_plugin(self) -> None:
         home_dir = self.tmp_dir / "home_hooks_enable"
