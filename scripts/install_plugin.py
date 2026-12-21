@@ -590,6 +590,54 @@ def _sync_skills_to_agent_dir(
     }
 
 
+def _ensure_owner_writable(path: Path) -> None:
+    """Ensure a copied destination file or directory has owner write bits."""
+    if path.is_symlink():
+        return
+    try:
+        mode = path.stat().st_mode
+        wanted = stat.S_IWUSR | (stat.S_IXUSR if path.is_dir() else 0)
+        if (mode & wanted) != wanted:
+            path.chmod(mode | wanted)
+    except OSError:
+        # Non-POSIX filesystems or restricted environments may not support chmod.
+        pass
+
+
+def _ensure_tree_owner_writable(root_dir: Path) -> None:
+    """Ensure all copied directories and files under root_dir are owner-writable."""
+    for cur_root, dirnames, filenames in os.walk(root_dir):
+        cur_path = Path(cur_root)
+        _ensure_owner_writable(cur_path)
+        for dname in dirnames:
+            _ensure_owner_writable(cur_path / dname)
+        for fname in filenames:
+            _ensure_owner_writable(cur_path / fname)
+
+
+def _copy_file_writable(src: Path, dst: Path) -> None:
+    """Copy src to dst while ensuring dst stays owner-writable for future upgrades."""
+    if dst.exists() and not dst.is_symlink():
+        _ensure_owner_writable(dst)
+    shutil.copy2(src, dst)
+    _ensure_owner_writable(dst)
+
+
+def _sync_embedded_skill_scripts(scripts_src: Path, skills_dst: Path) -> None:
+    """Sync embedded helper scripts from scripts_src into skills_dst only."""
+    embedded_pairs = (
+        ("extract_source.py", Path("ingest") / "scripts" / "extract_source.py"),
+        ("analyze_trace.py", Path("wikiskill") / "scripts" / "analyze_trace.py"),
+    )
+    for src_name, rel_dst in embedded_pairs:
+        src_path = scripts_src / src_name
+        dst_path = skills_dst / rel_dst
+        if src_path.is_file() and dst_path.parent.is_dir():
+            _ensure_owner_writable(dst_path.parent)
+            _copy_file_writable(src_path, dst_path)
+            dst_path.chmod(0o750)
+
+
 def install_global_plugin(
     repo_root: Path | None = None,
     target_plugin_dir: Path | None = None,
@@ -608,12 +656,11 @@ def install_global_plugin(
     else:
         plugin_dir = target_plugin_dir.expanduser().resolve()
 
-    skills_src = (
-        root / ".agents" / "skills"
-        if (root / ".agents" / "skills").is_dir()
-        else root / "skills"
-    )
+    skills_src = root / "skills"
     skill_folders = _discover_skill_folders(skills_src)
+    if not skill_folders and (root / ".agents" / "skills").is_dir():
+        skills_src = root / ".agents" / "skills"
+        skill_folders = _discover_skill_folders(skills_src)
     if not skill_folders:
         return {
             "success": False,
@@ -653,7 +700,7 @@ def install_global_plugin(
     assets_dir.mkdir(parents=True, exist_ok=True)
     repo_logo = root / "assets" / "logo.svg"
     if repo_logo.is_file():
-        shutil.copy2(repo_logo, assets_dir / "logo.svg")
+        _copy_file_writable(repo_logo, assets_dir / "logo.svg")
     else:
         (assets_dir / "logo.svg").write_text(LOGO_SVG, encoding="utf-8")
 
@@ -699,7 +746,7 @@ def install_global_plugin(
     # 2b. Copy root STABILITY.md if present
     stability_src = root / "STABILITY.md"
     if stability_src.is_file():
-        shutil.copy2(stability_src, plugin_dir / "STABILITY.md")
+        _copy_file_writable(stability_src, plugin_dir / "STABILITY.md")
 
     # 3. Sync rules/AGENTS.md
     rules_src = (
@@ -710,7 +757,7 @@ def install_global_plugin(
     rules_dst_dir = plugin_dir / "rules"
     rules_dst_dir.mkdir(parents=True, exist_ok=True)
     if rules_src.is_file():
-        shutil.copy2(rules_src, rules_dst_dir / "AGENTS.md")
+        _copy_file_writable(rules_src, rules_dst_dir / "AGENTS.md")
 
     # 4. Sync scripts/ and scripts/hooks/
     scripts_src = root / "scripts"
@@ -721,7 +768,7 @@ def install_global_plugin(
     copied_scripts: list[str] = []
     for py_file in scripts_src.glob("*.py"):
         dst_file = scripts_dst / py_file.name
-        shutil.copy2(py_file, dst_file)
+        _copy_file_writable(py_file, dst_file)
         dst_file.chmod(0o750)
         copied_scripts.append(py_file.name)
 
@@ -729,32 +776,21 @@ def install_global_plugin(
     if hooks_src.is_dir():
         for hook_file in hooks_src.glob("*.py"):
             dst_hook = scripts_dst / "hooks" / hook_file.name
-            shutil.copy2(hook_file, dst_hook)
+            _copy_file_writable(hook_file, dst_hook)
             dst_hook.chmod(0o750)
             copied_scripts.append(f"hooks/{hook_file.name}")
 
     # Maintain backward-compatible script shims in scripts/ root
     if (scripts_dst / "hooks" / "auto_sync_vault.py").is_file():
-        shutil.copy2(
+        _copy_file_writable(
             scripts_dst / "hooks" / "auto_sync_vault.py",
             scripts_dst / "on_stop_suggest_compounding.py",
         )
     if (scripts_dst / "hooks" / "log_tool_failure.py").is_file():
-        shutil.copy2(
+        _copy_file_writable(
             scripts_dst / "hooks" / "log_tool_failure.py",
             scripts_dst / "on_error_capture_wikiskill.py",
         )
-
-    # 4b. Keep embedded skill scripts in .agents/skills/ byte-for-byte synced with scripts/
-    embedded_pairs = [
-        ("extract_source.py", ".agents/skills/ingest/scripts/extract_source.py"),
-        ("analyze_trace.py", ".agents/skills/wikiskill/scripts/analyze_trace.py"),
-    ]
-    for src_name, rel_dst in embedded_pairs:
-        src_p = scripts_src / src_name
-        dst_p = root / rel_dst
-        if src_p.is_file() and dst_p.parent.is_dir():
-            shutil.copy2(src_p, dst_p)
 
     # 5. Sync skills/
     skills_dst = plugin_dir / "skills"
@@ -764,18 +800,26 @@ def install_global_plugin(
     for skill_folder in skill_folders:
         target_skill = skills_dst / skill_folder.name
         if target_skill.exists():
+            _ensure_tree_owner_writable(target_skill)
             shutil.rmtree(target_skill)
         shutil.copytree(skill_folder, target_skill)
+        _ensure_tree_owner_writable(target_skill)
         copied_skills.append(skill_folder.name)
+
+    # 5a. Keep installed embedded skill scripts byte-for-byte synced with scripts/
+    # strictly inside plugin_dir (never write back into repo_root).
+    _sync_embedded_skill_scripts(scripts_src, skills_dst)
 
     # 5b. Sync bundled clean-room starter vault (examples/starter-vault/) for read-only graph preview
     starter_src = root / "examples" / "starter-vault"
     if starter_src.is_dir() and not starter_src.is_symlink():
         starter_dst = plugin_dir / "examples" / "starter-vault"
         if starter_dst.exists():
+            _ensure_tree_owner_writable(starter_dst)
             shutil.rmtree(starter_dst)
         starter_dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(starter_src, starter_dst)
+        _ensure_tree_owner_writable(starter_dst)
 
     # 6. Install WebGL Graph UI Sidecar for AuxPane (cross-platform Node launcher)
     sidecar_manifest = {
@@ -844,7 +888,7 @@ def install_global_plugin(
         src_server_py = src_sidecar_dir / "server.py"
         srv_file = sidecar_dir / "server.py"
         if src_server_py.is_file() and src_server_py.resolve() != srv_file.resolve():
-            shutil.copy2(src_server_py, srv_file)
+            _copy_file_writable(src_server_py, srv_file)
         else:
             srv_file.write_text(sidecar_server_code, encoding="utf-8")
         srv_file.chmod(0o750)
@@ -852,7 +896,7 @@ def install_global_plugin(
             src_asset = src_sidecar_dir / sc_asset
             dst_asset = sidecar_dir / sc_asset
             if src_asset.is_file() and src_asset.resolve() != dst_asset.resolve():
-                shutil.copy2(src_asset, dst_asset)
+                _copy_file_writable(src_asset, dst_asset)
             elif sc_asset == "preload.js" and not dst_asset.is_file():
                 dst_asset.write_text("window.sidecar = window.sidecar || {};\n", encoding="utf-8")
         sidecar_installed = True
@@ -1015,25 +1059,22 @@ def sync_repo_marketplace_bundle(repo_root: Path | None = None) -> dict:
     sc_srv.write_text(sidecar_server_code, encoding="utf-8")
     sc_srv.chmod(0o750)
 
-    # 4. Root skills/ synced from .agents/skills/
-    skills_src = root / ".agents" / "skills"
+    # 4. Treat root skills/ as canonical; never overwrite it from legacy .agents/skills/.
     skills_dst = root / "skills"
     skills_dst.mkdir(parents=True, exist_ok=True)
+    canonical_folders = _discover_skill_folders(skills_dst)
     synced_skills: list[str] = []
-    if skills_src.is_dir():
-        for skill_folder in sorted(skills_src.iterdir()):
-            if not skill_folder.is_dir() or not (skill_folder / "SKILL.md").is_file():
-                continue
-            if (
-                skill_folder.name == "knowledge-compiler"
-                and (skills_src / "ingest").is_dir()
-            ):
-                continue
+    if canonical_folders:
+        synced_skills = [folder.name for folder in canonical_folders]
+    else:
+        legacy_skills_src = root / ".agents" / "skills"
+        for skill_folder in _discover_skill_folders(legacy_skills_src):
             target_skill = skills_dst / skill_folder.name
-            if target_skill.exists():
-                shutil.rmtree(target_skill)
-            shutil.copytree(skill_folder, target_skill)
-            synced_skills.append(skill_folder.name)
+            if not target_skill.exists():
+                shutil.copytree(skill_folder, target_skill)
+                _ensure_tree_owner_writable(target_skill)
+                synced_skills.append(skill_folder.name)
+    _sync_embedded_skill_scripts(root / "scripts", skills_dst)
 
     return {"root": str(root), "synced_skills": synced_skills}
 
