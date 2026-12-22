@@ -544,6 +544,11 @@ def discover_customer_entities(vault_root: Path) -> Set[str]:
     return customers
 
 
+def _is_bundle_metadata(path: Path) -> bool:
+    """OKF reserves index.md and log.md at every level of the bundle."""
+    return path.name.lower() in {"index.md", "log.md"}
+
+
 def is_path_blocked(rel_path: str) -> Tuple[bool, str]:
     """Check if a relative path violates isolation boundaries."""
     norm = "/" + rel_path.lstrip("/")
@@ -1397,6 +1402,8 @@ def audit_vault(vault_root: Path) -> Dict[str, List[Dict]]:
         if not s_dir.exists():
             continue
         for file in sorted(s_dir.glob("*.md")):
+            if _is_bundle_metadata(file):
+                continue
             rel_path = file.relative_to(vault_root).as_posix()
             blocked, reason = is_path_blocked(rel_path)
             if blocked:
@@ -1757,6 +1764,9 @@ def share_pattern(
         raise SecurityException(
             f"File '{pattern_file}' is outside the vault root '{vault_root}'."
         )
+
+    if _is_bundle_metadata(pattern_file):
+        raise SecurityException(f"Cannot share '{rel_path}': reserved OKF bundle file.")
 
     # 1. Enforce Path Isolation Boundary
     blocked, reason = is_path_blocked(rel_path)
@@ -2296,6 +2306,8 @@ def pull_patterns(
             dest_cat.mkdir(parents=True, exist_ok=True)
 
         for src_file in sorted(src_cat.glob("*.md")):
+            if _is_bundle_metadata(src_file):
+                continue
             dest_file = dest_cat / src_file.name
             rel_path = f"{category}/{src_file.name}"
 
