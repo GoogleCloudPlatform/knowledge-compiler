@@ -150,6 +150,43 @@ Inspect trace at `/home/alice/project/logs/trace.log`.
         self.assertIn("wiki/concepts/ScrubConcept.md", scrub_files)
         self.assertIn("wiki/concepts/BlockedConcept.md", blocked_files)
 
+    def test_audit_ignores_bundle_metadata(self):
+        concepts = self.mock_vault / "wiki" / "concepts"
+        for name in ("index.md", "log.md", "catalog.md"):
+            (concepts / name).write_text("# Example", encoding="utf-8")
+
+        audit = sync_patterns.audit_vault(self.mock_vault)
+        self.assertEqual(
+            [item["file"] for item in audit["clean"]], ["wiki/concepts/catalog.md"]
+        )
+
+    def test_share_rejects_bundle_metadata(self):
+        for name in ("index.md", "log.md"):
+            with self.subTest(name=name):
+                path = self.mock_vault / "wiki" / "patterns" / name
+                path.write_text("# Local metadata", encoding="utf-8")
+                with self.assertRaisesRegex(sync_patterns.SecurityException, "reserved"):
+                    sync_patterns.share_pattern(
+                        path, self.mock_shared_repo, vault_root=self.mock_vault
+                    )
+                self.assertFalse((self.mock_shared_repo / "wiki" / "patterns" / name).exists())
+
+    def test_pull_preserves_local_bundle_metadata_even_with_overwrite(self):
+        for category in ("concepts", "patterns"):
+            for name in ("index.md", "log.md"):
+                rel = Path("wiki") / category / name
+                (self.mock_shared_repo / rel).write_text("# Shared", encoding="utf-8")
+                (self.mock_vault / rel).write_text("# Local", encoding="utf-8")
+
+        result = sync_patterns.pull_patterns(
+            self.mock_shared_repo, vault_root=self.mock_vault, overwrite=True
+        )
+        self.assertEqual(result["pulled_files"], [])
+        for category in ("concepts", "patterns"):
+            for name in ("index.md", "log.md"):
+                path = self.mock_vault / "wiki" / category / name
+                self.assertEqual(path.read_text(encoding="utf-8"), "# Local")
+
     def test_share_security_enforcement(self):
         """Test sharing raises SecurityException when trying to share private/raw/eval notes."""
         # Test sharing from raw/
