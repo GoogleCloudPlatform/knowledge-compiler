@@ -17,7 +17,10 @@ from __future__ import annotations
 
 import base64
 import contextlib
-import fcntl
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - POSIX-only locking
+    fcntl = None  # type: ignore[assignment]
 import hashlib
 import io
 import json
@@ -1090,24 +1093,25 @@ class TestP0HooksAndAnalyzeTrace(unittest.TestCase):
         plugin_data = self.tmp_dir / "plugin_data"
 
         with patch.dict(os.environ, {"PLUGIN_DATA": str(plugin_data)}, clear=False):
-            # 1. Pre-held lock causes both hooks to skip cleanly
-            sha16 = hashlib.sha256(str(vault.resolve()).encode("utf-8")).hexdigest()[:16]
-            lock_path = plugin_data / "locks" / f"vault-{sha16}.lock"
-            lock_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(lock_path, "a+") as lf:
-                fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                try:
-                    stop_res = auto_sync_vault.sync_vault(vault)
-                    start_res = session_sync.sync_session_start(
-                        vault_path=vault,
-                        ce_patterns_path=self.tmp_dir / "none1",
-                        compiler_repo_path=self.tmp_dir / "none2",
-                    )
-                finally:
-                    fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+            # 1. Pre-held lock causes both hooks to skip cleanly (POSIX fcntl.flock)
+            if fcntl is not None:
+                sha16 = hashlib.sha256(str(vault.resolve()).encode("utf-8")).hexdigest()[:16]
+                lock_path = plugin_data / "locks" / f"vault-{sha16}.lock"
+                lock_path.parent.mkdir(parents=True, exist_ok=True)
+                with open(lock_path, "a+") as lf:
+                    fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    try:
+                        stop_res = auto_sync_vault.sync_vault(vault)
+                        start_res = session_sync.sync_session_start(
+                            vault_path=vault,
+                            ce_patterns_path=self.tmp_dir / "none1",
+                            compiler_repo_path=self.tmp_dir / "none2",
+                        )
+                    finally:
+                        fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
 
-            self.assertEqual(stop_res["status"], "locked_skipped")
-            self.assertEqual(start_res["vault"]["status"], "locked_skipped")
+                self.assertEqual(stop_res["status"], "locked_skipped")
+                self.assertEqual(start_res["vault"]["status"], "locked_skipped")
 
             # 2. Manual rebase-merge / rebase-apply is NEVER aborted
             for marker in ("rebase-merge", "rebase-apply"):

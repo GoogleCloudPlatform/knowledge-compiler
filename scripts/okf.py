@@ -56,8 +56,18 @@ except ImportError:  # pragma: no cover
 SUPPORTED_OKF_VERSION = "0.3"
 SUPPORTED_OKF_VERSIONS = ("0.2", "0.3")
 OKF_VALID_STATUSES = frozenset({"draft", "stable", "deprecated"})
+RESERVED_BUNDLE_FILENAMES = frozenset({"index.md", "log.md"})
 MAX_FRONTMATTER_BYTES = 16 * 1024  # 16 KiB hard frontmatter cap
 MAX_YAML_NESTING_DEPTH = 64  # Hard cap on flow/block nesting depth
+
+
+def is_reserved_bundle_file(path_or_name: str | os.PathLike[str]) -> bool:
+    """Return True if a path or filename is an OKF v0.3 §3.1 reserved metadata file (`index.md`, `log.md`)."""
+    raw = os.fspath(path_or_name)
+    if not raw:
+        return False
+    leaf = raw.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].strip().lower()
+    return leaf in RESERVED_BUNDLE_FILENAMES
 
 _FRONTMATTER_RE = re.compile(
     r"\A---[ \t]*(\r?\n)(?:([\s\S]*?)\r?\n)?---[ \t]*(\r?\n|\Z)([\s\S]*)\Z"

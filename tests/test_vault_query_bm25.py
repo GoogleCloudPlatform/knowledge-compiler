@@ -589,6 +589,44 @@ class TestVaultQueryBM25(unittest.TestCase):
             )["sanitized_query"]
             self.assertNotIn("zorblax", out_q.lower())
 
+    def test_bm25_excludes_reserved_okf_index_and_log_files(self) -> None:
+        """OKF v0.3 §3.1/§11.2: subdirectory index.md and log.md must never leak as BM25 concept hits."""
+        (self.vault_root / "wiki" / "index.md").write_text(
+            "# Wiki Index\nUniqueTokenIndexAnchor canary rollout.\n", encoding="utf-8"
+        )
+        (self.vault_root / "wiki" / "patterns" / "index.md").write_text(
+            "# Patterns Index\nUniqueTokenIndexAnchor canary rollout.\n", encoding="utf-8"
+        )
+        (self.vault_root / "wiki" / "patterns" / "log.md").write_text(
+            "# Patterns Log\n\n## 2026-12-22\n- UniqueTokenLogAnchor entry.\n",
+            encoding="utf-8",
+        )
+
+        collected = [rel for _, rel, _ in vault_query.iter_vault_markdown_files(self.vault_root)]
+        for rel in collected:
+            self.assertFalse(rel.lower().endswith("/index.md") or rel.lower() == "index.md", rel)
+            self.assertFalse(rel.lower().endswith("/log.md") or rel.lower() == "log.md", rel)
+
+        self.assertEqual(
+            vault_query.search_vault(self.vault_root, "UniqueTokenIndexAnchor")["results"],
+            [],
+        )
+        self.assertEqual(
+            vault_query.search_vault(self.vault_root, "UniqueTokenLogAnchor")["results"],
+            [],
+        )
+
+        starter_vault = Path(__file__).resolve().parent.parent / "examples" / "starter-vault"
+        if starter_vault.is_dir():
+            for query in ("index", "Cloud Run canary"):
+                hits = vault_query.search_vault(starter_vault, query, limit=10)["results"]
+                for h in hits:
+                    self.assertFalse(
+                        h["id"].lower().endswith("index.md")
+                        or h["id"].lower().endswith("log.md"),
+                        f"Reserved OKF file leaked into BM25 results for {query!r}: {h['id']}",
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

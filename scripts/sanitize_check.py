@@ -753,8 +753,9 @@ def scan_markdown_file(
     def _line_of(offset: int) -> int:
         return content.count("\n", 0, offset) + 1
 
-    # 1. OKF v0.2 Frontmatter & Table Pipe Invariant on wiki notes
-    if is_wiki_pattern:
+    # 1. OKF v0.2 Frontmatter & Table Pipe Invariant on wiki concept/pattern notes
+    # (Skip frontmatter enforcement on OKF v0.3 §3.1/§8.2/§9 reserved index.md and log.md files.)
+    if is_wiki_pattern and not okf.is_reserved_bundle_file(file_path):
         _, fm_errors = _parse_frontmatter_stdlib(content)
         for err in fm_errors:
             _add("okf_frontmatter", err, 1)

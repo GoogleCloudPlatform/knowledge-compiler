@@ -463,6 +463,65 @@ class TestVaultCorrectSuite(unittest.TestCase):
         self.assertIn(target_rel, lint_after["stale_verification_notes"])
         self.assertGreaterEqual(len(lint_after["stale_syntheses"]), 1)
 
+    def test_subdirectory_index_and_log_preserved_byte_for_byte(self):
+        """OKF v0.3 §3.1/§9: vault-correct must never mutate subdirectory index.md or log.md."""
+        from scripts import vault_correct
+
+        (self.vault_root / "wiki" / "patterns").mkdir(parents=True, exist_ok=True)
+        reserved_files = {
+            "wiki/concepts/index.md": "# Concepts Index\n- Mentions legacy 32 GiB limit.\n",
+            "wiki/patterns/index.md": "# Patterns Index\n- Mentions legacy 32 GiB limit.\n",
+            "wiki/patterns/log.md": "# Patterns Log\n\n## 2026-12-22\n- **Update**: Recorded 32 GiB limit.\n",
+            "wiki/concepts/log.md": "# Concepts Log\n\n## 2026-12-22\n- **Update**: Recorded 32 GiB limit.\n",
+        }
+        for rel, body in reserved_files.items():
+            p = self.vault_root / rel
+            p.write_text(body, encoding="utf-8")
+            if rel.endswith("index.md"):
+                is_res, _ = vault_correct.is_reserved_or_instruction_path(p, self.vault_root)
+                self.assertTrue(is_res, f"Expected reserved path protection for {rel}")
+            if rel.endswith("log.md"):
+                is_hist, _ = vault_correct.is_historical_note(p, self.vault_root, {})
+                self.assertTrue(is_hist, f"Expected historical ledger protection for {rel}")
+
+        (self.vault_root / "wiki" / "concepts" / "Memory Policy.md").write_text(
+            "---\ntitle: Memory Policy\ntype: concept\nstatus: stable\ncreated: 2026-12-01\nupdated: 2026-12-01\n---\n\n# Memory Policy\n\nCurrent cap is 32 GiB.\n",
+            encoding="utf-8",
+        )
+        res = execute_vault_correction(
+            vault_root=self.vault_root,
+            fact="Memory cap increased to 64 GiB",
+            stale_claim="32 GiB",
+            target_authoritative="Memory Policy",
+            apply=True,
+        )
+        self.assertEqual(res["errors"], [])
+        self.assertTrue(res["applied"])
+        preserved_rels = {item["rel_path"] for item in res["historical_preserved"]}
+        self.assertIn("wiki/patterns/log.md", preserved_rels)
+        self.assertIn("wiki/concepts/log.md", preserved_rels)
+        for rel, orig_body in reserved_files.items():
+            self.assertEqual(
+                (self.vault_root / rel).read_text(encoding="utf-8"),
+                orig_body,
+                f"Reserved OKF file was mutated: {rel}",
+            )
+
+        # Direct targeting of subdirectory log.md must also be rejected as historical
+        direct_res = execute_vault_correction(
+            vault_root=self.vault_root,
+            fact="Memory cap increased to 64 GiB",
+            stale_claim="32 GiB",
+            target_authoritative="wiki/patterns/log.md",
+            apply=True,
+        )
+        self.assertTrue(direct_res["errors"])
+        self.assertFalse(direct_res["applied"])
+        self.assertEqual(
+            (self.vault_root / "wiki/patterns/log.md").read_text(encoding="utf-8"),
+            reserved_files["wiki/patterns/log.md"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

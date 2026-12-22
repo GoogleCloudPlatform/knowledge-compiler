@@ -123,13 +123,17 @@ def validate_vault_rel_path(
 
 
 def validate_writable_rel_path(rel_path: str) -> str:
-    """Validate that a write target stays strictly inside `wiki/` (never `raw/` or `shared/`)."""
+    """Validate that a write target stays strictly inside `wiki/` (never `raw/`, `shared/`, or reserved OKF files)."""
     plane, normalized = validate_vault_rel_path(rel_path, allow_shared_prefix=False)
     if plane != "tenant":
         raise PathSecurityError("Shared patterns plane is strictly read-only")
     if not normalized.startswith("wiki/"):
         raise PathSecurityError(
             "Writes are permitted only under wiki/ (raw/ is immutable and root files are protected)"
+        )
+    if PurePosixPath(normalized).name.lower() in _ALLOWED_BOOKKEEPING_ROOT_FILES:
+        raise PathSecurityError(
+            "Reserved OKF bundle metadata files (index.md, log.md) cannot be written as concept notes"
         )
     return normalized
 

@@ -40,6 +40,8 @@ _SKIP_DIR_NAMES = {
     ".ruff_cache",
     ".venv",
     "venv",
+    "build",
+    "dist",
 }
 _HEADER_REQUIRED_SUFFIXES = {".py", ".js", ".mjs", ".sh", ".yml", ".yaml"}
 _HEADER_REQUIRED_NAMES = {"Makefile"}
@@ -92,7 +94,11 @@ def _iter_repo_files(root_dir: Path) -> list[Path]:
 
     collected: list[Path] = []
     for cur_root, dirs, files in os.walk(root_dir, topdown=True):
-        dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIR_NAMES)
+        dirs[:] = sorted(
+            d
+            for d in dirs
+            if d not in _SKIP_DIR_NAMES and not d.endswith(".egg-info")
+        )
         cur_p = Path(cur_root)
         for fname in sorted(files):
             if fname == ".kc_oss_release" or fname.endswith(".pyc"):
@@ -338,6 +344,20 @@ class TestOssCrossCompliance(unittest.TestCase):
             )
             self.assertIn("cla.developers.google.com", contrib_3p)
             self.assertIn("This is not an officially supported Google product", contrib_3p)
+
+    def test_iter_repo_files_ignores_editable_install_egg_info(self) -> None:
+        """Editable installs (e.g., Windows pip install -e .) emit *.egg-info/PKG-INFO with CRLF and must be skipped."""
+        import tempfile
+
+        with tempfile.TemporaryDirectory(prefix="kc_egg_info_") as td:
+            root = Path(td)
+            egg_dir = root / "knowledge_compiler.egg-info"
+            egg_dir.mkdir()
+            (egg_dir / "PKG-INFO").write_bytes(b"Metadata-Version: 2.1\r\nName: kc\r\n")
+            (root / "README.md").write_text("# Clean\n", encoding="utf-8")
+
+            rels = [p.relative_to(root).as_posix() for p in _iter_repo_files(root)]
+            self.assertEqual(rels, ["README.md"])
 
 
 if __name__ == "__main__":

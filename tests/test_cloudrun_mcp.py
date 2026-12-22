@@ -246,6 +246,16 @@ class TestTenantAuthAndPathSecurity(unittest.TestCase):
             validate_writable_rel_path("shared/wiki/concepts/SharedPattern.md")
         with self.assertRaises(PathSecurityError):
             validate_writable_rel_path("index.md")
+        for reserved_wiki in (
+            "wiki/index.md",
+            "wiki/log.md",
+            "wiki/concepts/index.md",
+            "wiki/patterns/log.md",
+            "wiki/patterns/INDEX.MD",
+            "wiki/concepts/Log.md",
+        ):
+            with self.assertRaises(PathSecurityError, msg=f"Should reject reserved {reserved_wiki!r}"):
+                validate_writable_rel_path(reserved_wiki)
         self.assertEqual(
             validate_writable_rel_path("wiki/concepts/NewNote.md"),
             "wiki/concepts/NewNote.md",
@@ -1506,6 +1516,15 @@ class TestV142McpAppsWriteCaptureAndCompiler(unittest.TestCase):
                         "path": "raw/overwrite.md",
                         "markdown": "---\ntitle: \"Bad\"\ntype: concept\n---\nBlocked\n",
                     },
+                    # Reserved OKF metadata under wiki/ must also be blocked from concept writes
+                    {
+                        "path": "wiki/concepts/index.md",
+                        "markdown": "---\ntitle: \"Bad Index\"\ntype: concept\n---\nBlocked\n",
+                    },
+                    {
+                        "path": "wiki/patterns/log.md",
+                        "markdown": "---\ntitle: \"Bad Log\"\ntype: concept\n---\nBlocked\n",
+                    },
                 ],
                 "log_summary": "Compiled Montreal Region Launch email",
             }
@@ -1527,6 +1546,8 @@ class TestV142McpAppsWriteCaptureAndCompiler(unittest.TestCase):
             bucket.objects,
         )
         self.assertNotIn("tenants/alpha/raw/overwrite.md", bucket.objects)
+        self.assertNotIn("tenants/alpha/wiki/concepts/index.md", bucket.objects)
+        self.assertNotIn("tenants/alpha/wiki/patterns/log.md", bucket.objects)
         self.assertIn("tenants/alpha/.kc_compile_jobs/job-e2e-1.json", bucket.objects)
         self.assertNotIn("tenants/alpha/.kc_compile_lock.json", bucket.objects)
 

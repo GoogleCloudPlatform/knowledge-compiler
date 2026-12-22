@@ -975,6 +975,41 @@ class TestOKFConformanceAndYAMLParity(unittest.TestCase):
             (v03_log / "log.md").write_text("# Log\n\n## 2026-11-18\n- Init.\n", encoding="utf-8")
             self.assertTrue(okf.is_v03_vault(v03_log))
 
+    def test_reserved_bundle_file_helper_okf_v03_section_3_1(self) -> None:
+        """Verify canonical OKF v0.3 §3.1 reserved filename detection across POSIX, Windows, and mixed case."""
+        self.assertEqual(okf.RESERVED_BUNDLE_FILENAMES, frozenset({"index.md", "log.md"}))
+        for reserved in (
+            "index.md",
+            "log.md",
+            "INDEX.MD",
+            "Log.md",
+            "wiki/index.md",
+            "wiki/concepts/index.md",
+            "wiki/patterns/log.md",
+            "wiki\\concepts\\index.md",
+            "C:\\vault\\wiki\\patterns\\LOG.MD",
+            Path("wiki/patterns/index.md"),
+            Path("wiki/entities/Log.md"),
+        ):
+            self.assertTrue(
+                okf.is_reserved_bundle_file(reserved),
+                f"Expected reserved OKF file: {reserved!r}",
+            )
+
+        for non_reserved in (
+            "",
+            "catalog.md",
+            "wiki/concepts/catalog.md",
+            "wiki/concepts/my_index.md",
+            "wiki/patterns/changelog.md",
+            "wiki/patterns/index.md.bak",
+            "purpose.md",
+        ):
+            self.assertFalse(
+                okf.is_reserved_bundle_file(non_reserved),
+                f"Expected non-reserved file: {non_reserved!r}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
