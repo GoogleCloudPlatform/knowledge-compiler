@@ -114,9 +114,20 @@ PUBLIC_TECH_ENTITIES: Set[str] = {
     "Model Armor & Semantic Governance",
     "Andrej Karpathy",
     "Antigravity 2.0",
+    "BigQuery",
+    "Cloud PubSub",
+    "Cloud Pub/Sub",
     "Cloud Run",
+    "Cloud SQL",
+    "Cloud SQL for PostgreSQL",
+    "Cloud Spanner",
+    "Cloud Storage",
+    "Cloud Trace",
+    "Google Kubernetes Engine",
     "Google Kubernetes Engine (GKE)",
     "AlloyDB for PostgreSQL",
+    "Vertex AI",
+    "OpenTelemetry",
     "Discovery Engine",
     "Security Command Center",
     "Wiz",
@@ -1702,10 +1713,21 @@ def verify_pattern_egress_security(
             if pat.search(text_variant):
                 findings.append(f"Disallowed pattern detected [{v_label}] ({rule_label})")
 
-        # 4. Emails (except synthetic @example.com / @example.org)
+        # 4. Emails (except synthetic RFC 2606 @example.com/.org and placeholder GCP IAM examples)
         for m in _EMAIL_RE.finditer(text_variant):
             domain = m.group(1).lower()
-            if domain in ("example.com", "example.org") or domain.endswith((".example.com", ".example.org")):
+            if (
+                domain
+                in (
+                    "example.com",
+                    "example.org",
+                    "my-project.iam",
+                    "example-project.iam",
+                    "your-project.iam",
+                    "project-id.iam",
+                )
+                or domain.endswith((".example.com", ".example.org"))
+            ):
                 continue
             findings.append(f"Forbidden email address detected [{v_label}]: '{m.group(0)}'")
 
@@ -2636,6 +2658,7 @@ print('All patterns validated successfully!')
 
 
 def main():
+    okf.configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Federated Pattern Exchange & Sanitization Engine for OKF v0.2 Vaults."
     )

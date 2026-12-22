@@ -153,7 +153,7 @@ def check_upstream_okf_version(timeout: float = 5.0) -> dict[str, Any]:
     }
 
     headers = {
-        "User-Agent": "knowledge-compiler-okf-checker/1.4.5",
+        "User-Agent": "knowledge-compiler-okf-checker/1.4.6",
         "Accept": "application/vnd.github.v3+json",
     }
 
@@ -219,8 +219,15 @@ def find_vault_root(start_path: Path) -> Path:
         ep = Path(env_vault).expanduser().resolve()
         if (ep / "wiki").exists() and start_path.resolve() == Path.cwd().resolve():
             return ep
-    default_vault = (Path.home() / "ObsidianVault").resolve()
-    if (default_vault / "wiki").exists() and start_path.resolve() == Path.cwd().resolve():
+    try:
+        default_vault = (Path.home() / "ObsidianVault").resolve()
+    except RuntimeError:
+        default_vault = None
+    if (
+        default_vault is not None
+        and (default_vault / "wiki").exists()
+        and start_path.resolve() == Path.cwd().resolve()
+    ):
         return default_vault
     return start_path.resolve()
 
@@ -3592,6 +3599,7 @@ def _resolve_vault_arg_for_approve(vault_arg: str | None, note_arg: str) -> Path
 
 
 def main(argv: list[str] | None = None) -> None:
+    okf.configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Audit and lint an OKF v0.3/v0.2 Knowledge Compiler Obsidian Vault."
     )

@@ -200,11 +200,19 @@ def _resolve_proposal_dir(proposal_dir: str | Path | None = None) -> Path:
     abs_target = Path(os.path.abspath(str(raw_target)))
     resolved_target = abs_target.resolve()
 
-    # Check symlinks along existing ancestors
+    # Check symlinks along existing ancestors (allowing macOS OS-level root symlinks
+    # such as /var -> /private/var, /tmp -> /private/tmp, /etc -> /private/etc).
+    _macos_system_symlinks = frozenset({"/var", "/tmp", "/etc"})
     cur = abs_target
     while cur != cur.parent:
         if cur.is_symlink():
-            raise ValueError(f"Refusing symlinked ancestor in proposal path: {cur}")
+            is_macos_sys_link = (
+                sys.platform == "darwin"
+                and str(cur) in _macos_system_symlinks
+                and cur.resolve() == Path("/private" + str(cur))
+            )
+            if not is_macos_sys_link:
+                raise ValueError(f"Refusing symlinked ancestor in proposal path: {cur}")
         if (cur / "wiki").is_dir() and (cur / "index.md").is_file():
             raise ValueError(
                 f"Refusing proposal directory inside vault root '{cur}': {raw_target}"

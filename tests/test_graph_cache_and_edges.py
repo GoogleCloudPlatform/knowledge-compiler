@@ -20,7 +20,6 @@ from concurrent.futures import ThreadPoolExecutor
 import errno
 from html.parser import HTMLParser
 import http.client
-import http.server
 import inspect
 import json
 import os
@@ -529,7 +528,10 @@ class TestGraphCacheAndExplicitEdges(unittest.TestCase):
         fp_edit_ctime = vault_graph.compute_vault_graph_fingerprint(
             vault, ce_patterns_root=patterns
         )
-        self.assertNotEqual(fp_edit_ctime, fp0)
+        # On Windows NTFS, st_ctime_ns is immutable file creation time (birthtime),
+        # not POSIX inode metadata-change time.
+        if os.name != "nt":
+            self.assertNotEqual(fp_edit_ctime, fp0)
 
         # (c) Edit note with bumped st_mtime_ns
         note_a.write_text(
@@ -637,7 +639,7 @@ class TestGraphCacheAndExplicitEdges(unittest.TestCase):
                 owner_token=owner_token,
                 cache=server_cache,
             )
-            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+            srv = vault_graph.LocalThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
             port = srv.server_address[1]
             srv.RequestHandlerClass = vault_graph.create_graph_request_handler(
                 vault_root=vault,
@@ -720,14 +722,15 @@ class TestGraphCacheAndExplicitEdges(unittest.TestCase):
             / "Obsidian_Vault_WebGL_Graph.html"
         )
         self.assertEqual(default_out, expected_out)
-        self.assertEqual(stat.S_IMODE(os.stat(default_out.parent).st_mode), 0o700)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(os.stat(default_out.parent).st_mode), 0o700)
 
         # Relative $XDG_CACHE_HOME must be ignored per XDG Base Directory spec
         with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": "relative/cache"}, clear=False):
             rel_fallback = vault_graph.resolve_default_export_html_path()
             self.assertEqual(
                 rel_fallback,
-                Path(os.environ["HOME"]).resolve()
+                Path.home().resolve()
                 / ".cache"
                 / "knowledge-compiler"
                 / "exports"
@@ -739,14 +742,16 @@ class TestGraphCacheAndExplicitEdges(unittest.TestCase):
             rc = compile_graph_html.main()
         self.assertEqual(rc, 0)
         self.assertTrue(default_out.is_file())
-        self.assertEqual(stat.S_IMODE(os.lstat(default_out).st_mode), 0o600)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(os.lstat(default_out).st_mode), 0o600)
 
         # 3. vault_graph CLI --export with no path arg also defaults to $XDG_CACHE_HOME (0600)
         default_out.unlink()
         with mock.patch.object(sys, "argv", ["vault_graph.py", str(vault), "--export"]):
             vault_graph.main()
         self.assertTrue(default_out.is_file())
-        self.assertEqual(stat.S_IMODE(os.lstat(default_out).st_mode), 0o600)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(os.lstat(default_out).st_mode), 0o600)
 
         # 4. EROFS fallback creates 0700 temp directory when $XDG_CACHE_HOME cannot be created
         ro_cache = self._tmp_dir / "ro_cache"
@@ -763,7 +768,11 @@ class TestGraphCacheAndExplicitEdges(unittest.TestCase):
             self.assertEqual(
                 fallback_path.name, "Obsidian_Vault_WebGL_Graph.html"
             )
-            self.assertTrue(str(fallback_path).startswith(str(Path(tempfile.gettempdir()).resolve())))
+            self.assertTrue(
+                fallback_path.resolve().is_relative_to(
+                    Path(tempfile.gettempdir()).resolve()
+                )
+            )
 
         # 5. Strict Vault Containment Guard blocks root AND nested subdirs inside vault
         sub_out = vault / "wiki" / "concepts" / "nested_graph.html"
@@ -785,15 +794,23 @@ class TestGraphCacheAndExplicitEdges(unittest.TestCase):
         outside_victim = self._tmp_dir / "victim.html"
         outside_victim.write_text("ORIGINAL_VICTIM", encoding="utf-8")
         symlink_out = self._tmp_dir / "evil_symlink.html"
-        symlink_out.symlink_to(outside_victim)
-        with self.assertRaises(ValueError):
-            vault_graph.export_graph_html(vault, symlink_out)
-        self.assertEqual(outside_victim.read_text(encoding="utf-8"), "ORIGINAL_VICTIM")
+        try:
+            symlink_out.symlink_to(outside_victim)
+        except OSError:
+            pass
+        else:
+            with self.assertRaises(ValueError):
+                vault_graph.export_graph_html(vault, symlink_out)
+            self.assertEqual(outside_victim.read_text(encoding="utf-8"), "ORIGINAL_VICTIM")
 
         dangling_link = self._tmp_dir / "dangling_symlink.html"
-        dangling_link.symlink_to(self._tmp_dir / "nonexistent_target.html")
-        with self.assertRaises(ValueError):
-            vault_graph.export_graph_html(vault, dangling_link)
+        try:
+            dangling_link.symlink_to(self._tmp_dir / "nonexistent_target.html")
+        except OSError:
+            pass
+        else:
+            with self.assertRaises(ValueError):
+                vault_graph.export_graph_html(vault, dangling_link)
 
     def test_html_contains_identifier_aware_client_tokenizer(self) -> None:
         """Rendered HTML embeds the CamelCase / hyphen / slash / underscore JS search tokenizer."""
@@ -2300,7 +2317,7 @@ vm.runInContext(appScript, vmCtx);
             ui_token=tok,
             cache=vault_graph.VaultGraphCache(max_entries=6),
         )
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+        server = vault_graph.LocalThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
         port = server.server_address[1]
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -2587,7 +2604,7 @@ vm.runInContext(appScript, vmCtx);
                 ui_token=tok,
                 cache=vault_graph.VaultGraphCache(max_entries=6),
             )
-            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+            server = vault_graph.LocalThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
             port = server.server_address[1]
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()

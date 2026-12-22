@@ -617,6 +617,13 @@ def init_vault(
 
 
 def main():
+    for _stream in (sys.stdout, sys.stderr):
+        _reconf = getattr(_stream, "reconfigure", None)
+        if callable(_reconf):
+            try:
+                _reconf(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
     parser = argparse.ArgumentParser(
         description="Initialize an OKF v0.3 Knowledge Compiler Obsidian Vault."
     )

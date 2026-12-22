@@ -105,6 +105,7 @@ SYNTHETIC_AWS_ACCOUNT_ALLOWLIST = {
 
 ALLOWED_OKF_STATUSES = {"stable", "draft", "deprecated", "proposed"}
 REQUIRED_OKF_KEYS = ("title", "type", "status", "tags", "created", "updated")
+REQUIRED_OKF_BASE_KEYS = ("title", "type", "status", "tags")
 PRIVATE_VAULT_LINK_PREFIXES = (
     "raw/",
     "wiki/entities/",
@@ -115,7 +116,7 @@ PRIVATE_VAULT_LINK_PREFIXES = (
 
 
 def _parse_frontmatter_stdlib(content: str) -> tuple[dict[str, Any] | None, list[str]]:
-    """Zero-dependency OKF v0.2 YAML frontmatter validator."""
+    """Zero-dependency OKF v0.3 / v0.2 YAML frontmatter validator."""
     if not content.startswith("---"):
         return None, ["Missing frontmatter opening '---'"]
     parts = content.split("---", 2)
@@ -123,6 +124,10 @@ def _parse_frontmatter_stdlib(content: str) -> tuple[dict[str, Any] | None, list
         return None, ["Malformed frontmatter (closing '---' missing)"]
 
     raw_yaml = parts[1]
+    try:
+        parsed_okf = okf.parse_frontmatter(raw_yaml, strict=False)
+    except Exception:
+        parsed_okf = {}
     data: dict[str, Any] = {}
     current_list_key: str | None = None
 
@@ -159,8 +164,15 @@ def _parse_frontmatter_stdlib(content: str) -> tuple[dict[str, Any] | None, list
                 data[key] = val_clean.strip("\"'")
                 current_list_key = None
 
+    # Accept OKF v0.3 `generated: { by, at }` provenance in place of legacy v0.2 `created` / `updated`.
+    gen_obj = parsed_okf.get("generated") if isinstance(parsed_okf, dict) else None
+    has_v03_generated = isinstance(gen_obj, dict) and bool(
+        str(gen_obj.get("by") or "").strip() or str(gen_obj.get("at") or "").strip()
+    )
+
     errors: list[str] = []
-    for req in REQUIRED_OKF_KEYS:
+    req_keys = REQUIRED_OKF_BASE_KEYS if has_v03_generated else REQUIRED_OKF_KEYS
+    for req in req_keys:
         if req not in data or data[req] == "":
             errors.append(f"Missing required OKF v0.2 frontmatter key '{req}'")
 
@@ -1081,6 +1093,7 @@ def run_sanitize_check(
 
 
 def main() -> None:
+    okf.configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Strict Semantic DLP, Air-Gap & Private Entity Link Scanner/Rewriter for shared OKF pattern repositories."
     )

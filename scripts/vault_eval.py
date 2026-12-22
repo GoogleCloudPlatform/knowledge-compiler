@@ -756,7 +756,7 @@ def _generate_synthetic_okf_vault(
             f'    resource: "https://cloud.google.com/docs/synthetic/{sp["domain"]}/{i:03d}"',
             f'    title: "Synthetic Reference {i:03d}"',
             "generated:",
-            '  by: "knowledge-compiler/1.4.5"',
+            '  by: "knowledge-compiler/1.4.6"',
             '  at: "2026-11-18T00:00:00Z"',
         ]
 

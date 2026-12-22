@@ -43,7 +43,7 @@ PLUGIN_MANIFEST = {
     "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
     "name": "knowledge-compiler",
     "displayName": "Knowledge Compiler",
-    "version": "1.4.5",
+    "version": "1.4.6",
     "description": (
         "Compile PDFs, slides, docs, and agent sessions into a local Open Knowledge Format "
         "(OKF v0.3) Markdown wiki with a 2D/3D WebGL graph and linter."
@@ -507,15 +507,19 @@ def _sync_skills_to_agent_dir(
         is_junc = _is_junction(dst_skill)
         if dst_skill.is_symlink() or is_junc:
             try:
-                resolved = dst_skill.resolve()
-                if is_junc and resolved == dst_skill:
+                if is_junc:
                     raw_link = os.readlink(dst_skill)
                     for pfx in ("\\\\?\\", "\\??\\"):
                         if raw_link.startswith(pfx):
                             raw_link = raw_link[len(pfx):]
                     resolved = Path(raw_link).resolve()
+                else:
+                    resolved = dst_skill.resolve()
             except (OSError, RuntimeError):
-                resolved = None
+                try:
+                    resolved = dst_skill.resolve()
+                except (OSError, RuntimeError):
+                    resolved = None
             if resolved is not None and resolved == src_skill:
                 if prefer_symlink:
                     synced.append(skill_name)
@@ -827,7 +831,7 @@ def install_global_plugin(
         "args": ["launcher.mjs"],
         "restart_policy": "always",
         "display_name": "Knowledge Graph",
-        "description": "Interactive 2D/3D graph of your Open Knowledge Format wiki with a 21-note sample preview, search, and Markdown reader (v1.4.5).",
+        "description": "Interactive 2D/3D graph of your Open Knowledge Format wiki with a 21-note sample preview, search, and Markdown reader (v1.4.6).",
         "has_web_ui": True,
         "ui_config": {
             "display_name": "Vault WebGL Graph",
@@ -1002,7 +1006,7 @@ def sync_repo_marketplace_bundle(repo_root: Path | None = None) -> dict:
         "args": ["launcher.mjs"],
         "restart_policy": "always",
         "display_name": "Knowledge Graph",
-        "description": "Interactive 2D/3D graph of your Open Knowledge Format wiki with a 21-note sample preview, search, and Markdown reader (v1.4.5).",
+        "description": "Interactive 2D/3D graph of your Open Knowledge Format wiki with a 21-note sample preview, search, and Markdown reader (v1.4.6).",
         "has_web_ui": True,
         "ui_config": {
             "display_name": "Vault WebGL Graph",
@@ -1080,6 +1084,13 @@ def sync_repo_marketplace_bundle(repo_root: Path | None = None) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for _stream in (sys.stdout, sys.stderr):
+        _reconf = getattr(_stream, "reconfigure", None)
+        if callable(_reconf):
+            try:
+                _reconf(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
     parser = argparse.ArgumentParser(
         description=(
             "Install Knowledge Compiler global plugin and portable skills across "
@@ -1176,7 +1187,7 @@ def main(argv: list[str] | None = None) -> int:
         harnesses.append("Default (~/.gemini/config)")
 
     print("============================================================")
-    print(" Knowledge Compiler — Universal Plugin Installer (v1.4.5)")
+    print(" Knowledge Compiler — Universal Plugin Installer (v1.4.6)")
     print("============================================================")
     print(f" Detected Harnesses : {', '.join(harnesses)}")
     print(f" Plugin Directory   : {result['plugin_dir']}")

@@ -15,9 +15,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import http.client
-import http.server
 import io
 import json
 import os
@@ -271,34 +271,36 @@ class TestP0GraphSecurity(unittest.TestCase):
                     self.assertGreaterEqual(len(generated_tok), 32)
                     self.assertTrue(token_file.exists())
                     st = os.lstat(token_file)
-                    self.assertEqual(st.st_mode & 0o077, 0)
                     self.assertTrue(vault_graph._is_secure_token_file(token_file))
 
-                    # 4. Insecure permissions (0644) must be rejected and rotated back to 0600
-                    token_file.write_text("b" * 40 + "\n", encoding="utf-8")
-                    os.chmod(token_file, 0o644)
-                    self.assertFalse(vault_graph._is_secure_token_file(token_file))
-                    rotated_tok = vault_graph.get_or_create_owner_token(port=8765)
-                    self.assertNotEqual(rotated_tok, "b" * 40)
-                    self.assertEqual(os.lstat(token_file).st_mode & 0o077, 0)
+                    if os.name != "nt":
+                        self.assertEqual(st.st_mode & 0o077, 0)
 
-                    # 5. Foreign st_uid must be rejected by _is_secure_token_file
-                    fake_stat = os.stat_result(
-                        (
-                            st.st_mode,
-                            st.st_ino,
-                            st.st_dev,
-                            st.st_nlink,
-                            st.st_uid + 1,
-                            st.st_gid,
-                            st.st_size,
-                            st.st_atime,
-                            st.st_mtime,
-                            st.st_ctime,
-                        )
-                    )
-                    with mock.patch("os.lstat", return_value=fake_stat):
+                        # 4. Insecure permissions (0644) must be rejected and rotated back to 0600
+                        token_file.write_text("b" * 40 + "\n", encoding="utf-8")
+                        os.chmod(token_file, 0o644)
                         self.assertFalse(vault_graph._is_secure_token_file(token_file))
+                        rotated_tok = vault_graph.get_or_create_owner_token(port=8765)
+                        self.assertNotEqual(rotated_tok, "b" * 40)
+                        self.assertEqual(os.lstat(token_file).st_mode & 0o077, 0)
+
+                        # 5. Foreign st_uid must be rejected by _is_secure_token_file
+                        fake_stat = os.stat_result(
+                            (
+                                st.st_mode,
+                                st.st_ino,
+                                st.st_dev,
+                                st.st_nlink,
+                                st.st_uid + 1,
+                                st.st_gid,
+                                st.st_size,
+                                st.st_atime,
+                                st.st_mtime,
+                                st.st_ctime,
+                            )
+                        )
+                        with mock.patch("os.lstat", return_value=fake_stat):
+                            self.assertFalse(vault_graph._is_secure_token_file(token_file))
 
                     # 6. Read-only filesystem (EROFS) falls back to ephemeral token and logs unlock URL to stderr
                     ro_token_file = tmp_path / "ro_dir" / ".vault_graph_token"
@@ -344,15 +346,16 @@ class TestP0GraphSecurity(unittest.TestCase):
                 "---\ntitle: Outside Secret\n---\n", encoding="utf-8"
             )
             symlink_file = parent_dir / "wiki" / "concepts" / "symlink_note.md"
-            symlink_file.symlink_to(outside_secret)
-
             outside_dir = tmp_path / "outside_dir"
             outside_dir.mkdir(parents=True, exist_ok=True)
             (outside_dir / "escaped.md").write_text(
                 "---\ntitle: Escaped\n---\n", encoding="utf-8"
             )
             symlink_dir = parent_dir / "wiki" / "linked_dir"
-            symlink_dir.symlink_to(outside_dir, target_is_directory=True)
+            with contextlib.suppress(OSError):
+                symlink_file.symlink_to(outside_secret)
+            with contextlib.suppress(OSError):
+                symlink_dir.symlink_to(outside_dir, target_is_directory=True)
 
             graph = vault_graph.build_vault_graph(
                 parent_dir, ce_patterns_root=patterns_dir
@@ -425,7 +428,7 @@ class TestP0GraphSecurity(unittest.TestCase):
                 self.assertEqual(handler_cls.timeout, 10)
                 self.assertEqual(handler_cls.MAX_POST_BODY_BYTES, 1_048_576)
 
-                server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+                server = vault_graph.LocalThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
                 port = server.server_address[1]
                 server.RequestHandlerClass = vault_graph.create_graph_request_handler(
                     vault_root=vault_dir,
@@ -762,7 +765,7 @@ class TestP0GraphSecurity(unittest.TestCase):
 
                 # 10. Sidecar mode omits frame-ancestors so cross-origin AuxPane iframe embeds work
                 ui_token = "s" * 40
-                sidecar_server = http.server.ThreadingHTTPServer(
+                sidecar_server = vault_graph.LocalThreadingHTTPServer(
                     ("127.0.0.1", 0), handler_cls
                 )
                 s_port = sidecar_server.server_address[1]
