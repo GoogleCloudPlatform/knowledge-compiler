@@ -66,6 +66,7 @@ class TestKnowledgeCompilerSuite(unittest.TestCase):
         iso_vault.mkdir(parents=True, exist_ok=True)
 
         os.environ["HOME"] = str(iso_home)
+        os.environ["USERPROFILE"] = str(iso_home)
         os.environ["XDG_STATE_HOME"] = str(iso_state)
         os.environ["XDG_CACHE_HOME"] = str(iso_cache)
         os.environ["PLUGIN_DATA"] = str(iso_plugin_data)

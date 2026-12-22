@@ -1429,6 +1429,7 @@ def _resolve_cli_vault_root(explicit_vault: str | None) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for `vault_query.py`."""
+    okf.configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         prog="vault_query.py",
         description="Stateless Pure-Stdlib Okapi BM25 Vault Search & Pre-Ingest Duplicate Checker.",

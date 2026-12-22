@@ -1023,6 +1023,50 @@ Prevents infinite LLM recursion loops.
         fm_violations = [v for v in sc_res["violations"] if v["category"] == "okf_frontmatter"]
         self.assertEqual(fm_violations, [], fm_violations)
 
+        # 5. OKF v0.3 starter-vault passes sanitize_check with 0 violations and shares every concept/pattern cleanly
+        starter_vault = Path(__file__).resolve().parent.parent / "examples" / "starter-vault"
+        if starter_vault.is_dir():
+            sv_sc = sanitize_check.run_sanitize_check(
+                [starter_vault],
+                repo_root=starter_vault,
+                vault_root=starter_vault,
+                strict=True,
+                fix=False,
+            )
+            self.assertTrue(sv_sc["ok"], sv_sc["violations"])
+            self.assertEqual(sv_sc["violations"], [])
+
+            sv_audit = sync_patterns.audit_vault(starter_vault)
+            self.assertEqual(sv_audit["blocked"], [])
+            self.assertGreaterEqual(len(sv_audit["clean"]), 10)
+            sv_target = Path(self.test_dir) / "starter_share_target"
+            sync_patterns.init_patterns_repo(sv_target, init_git=False)
+            for item in sv_audit["clean"]:
+                res = sync_patterns.share_pattern(
+                    starter_vault / item["file"],
+                    sv_target,
+                    vault_root=starter_vault,
+                    dry_run=False,
+                )
+                self.assertTrue(res["success"], item["file"])
+
+        # 6. Legacy v0.2 notes missing both `generated` and `created`/`updated` still fail sanitize_check
+        v02_missing_dates = self.mock_shared_repo / "wiki" / "concepts" / "MissingDates.md"
+        v02_missing_dates.write_text(
+            "---\ntitle: Missing Dates\ntype: concept\nstatus: stable\ntags:\n  - cloud\n---\n# Missing Dates\n",
+            encoding="utf-8",
+        )
+        sc_missing = sanitize_check.run_sanitize_check(
+            [v02_missing_dates],
+            repo_root=self.mock_shared_repo,
+            vault_root=self.mock_vault,
+            strict=True,
+            fix=False,
+        )
+        fm_msgs = [v["message"] for v in sc_missing["violations"] if v["category"] == "okf_frontmatter"]
+        self.assertTrue(any("'created'" in m for m in fm_msgs), fm_msgs)
+        self.assertTrue(any("'updated'" in m for m in fm_msgs), fm_msgs)
+
 
 if __name__ == "__main__":
     unittest.main()

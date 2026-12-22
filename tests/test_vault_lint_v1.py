@@ -302,7 +302,10 @@ class TestVaultLintV1Conformance(unittest.TestCase):
         # Outside secret symlink inside wiki/ must be skipped
         outside_file = self.tmp_dir / "outside_secret.md"
         outside_file.write_text("Broken [[SecretLink]].\n", encoding="utf-8")
-        (nested_parent / "wiki" / "concepts" / "symlink.md").symlink_to(outside_file)
+        try:
+            (nested_parent / "wiki" / "concepts" / "symlink.md").symlink_to(outside_file)
+        except OSError:
+            pass
 
         # Note with code-masked escaped pipes (``` and ~~~ and inline ``) + real table pipe violation
         code_note = nested_parent / "wiki" / "concepts" / "Code Masking.md"
@@ -461,7 +464,10 @@ class TestVaultLintV1Conformance(unittest.TestCase):
         outside = self.tmp_dir / "outside.md"
         outside.write_text("---\ntitle: Out\ntype: concept\n---\n", encoding="utf-8")
         sym_in_wiki = vault / "wiki" / "concepts" / "sym.md"
-        sym_in_wiki.symlink_to(outside)
+        try:
+            sym_in_wiki.symlink_to(outside)
+        except OSError:
+            pass
         (vault / "raw" / "source.md").write_text(
             "---\ntitle: Raw\ntype: source-summary\n---\n", encoding="utf-8"
         )

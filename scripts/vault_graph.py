@@ -8471,7 +8471,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       };
       mcpSend("ui/initialize", {
         protocolVersion: "2025-06-18",
-        clientInfo: { name: "knowledge-compiler-graph-explorer", version: "1.4.5" },
+        clientInfo: { name: "knowledge-compiler-graph-explorer", version: "1.4.6" },
         appCapabilities: { availableDisplayModes: ["inline", "pip", "fullscreen"] },
       })
         .then(result => {
@@ -8700,18 +8700,21 @@ def export_graph_html(
 
 
 _SAFE_HOSTNAME_LABEL_RE = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)*$")
+_LOOPBACK_HOSTNAMES: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 def _get_local_hostnames() -> set[str]:
-    """Return safe local loopback and current-host names for Host/Origin checks."""
-    names = {"127.0.0.1", "localhost", "::1"}
-    for fn in (socket.gethostname, socket.getfqdn):
-        try:
-            cand = fn().strip().lower().rstrip(".")
-        except OSError:
-            cand = ""
-        if cand and _SAFE_HOSTNAME_LABEL_RE.fullmatch(cand):
-            names.add(cand)
+    """Return safe local loopback and current-host names without blocking DNS/mDNS lookups."""
+    names = set(_LOOPBACK_HOSTNAMES)
+    try:
+        cand = socket.gethostname().strip().lower().rstrip(".")
+    except OSError:
+        cand = ""
+    if cand and _SAFE_HOSTNAME_LABEL_RE.fullmatch(cand):
+        names.add(cand)
+        short_cand = cand.split(".", 1)[0]
+        if short_cand and _SAFE_HOSTNAME_LABEL_RE.fullmatch(short_cand):
+            names.add(short_cand)
     return names
 
 
@@ -8723,6 +8726,8 @@ def _is_local_hostname(hostname: str) -> bool:
     normalized = hostname.strip().lower().rstrip(".")
     if not normalized:
         return False
+    if normalized in _LOOPBACK_HOSTNAMES:
+        return True
     if normalized in _get_local_hostnames():
         return True
     return any(
@@ -9393,67 +9398,80 @@ def create_graph_request_handler(
                 self.send_error(http.HTTPStatus.NOT_FOUND)
 
         def do_POST(self) -> None:  # noqa: N802
-            if not self._check_host():
-                self.send_response(http.HTTPStatus.FORBIDDEN)
+            def _reject_prebody(
+                status: http.HTTPStatus,
+                payload: bytes,
+                *,
+                include_cors: bool = True,
+            ) -> None:
+                self.close_connection = True
+                self.send_response(status)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Length", str(len(payload)))
+                self.send_header("Connection", "close")
+                if include_cors:
+                    self._cors_headers()
+                else:
+                    self.send_header("X-Content-Type-Options", "nosniff")
                 self.end_headers()
-                self.wfile.write(b'{"error": "forbidden: invalid Host header"}')
+                self.wfile.write(payload)
+
+            if not self._check_host():
+                _reject_prebody(
+                    http.HTTPStatus.FORBIDDEN,
+                    b'{"error": "forbidden: invalid Host header"}',
+                    include_cors=False,
+                )
                 return
 
             origin = self.headers.get("Origin")
             if origin and not is_allowed_origin(
                 origin, allowed_port=port, allow_any_local_port=sidecar_mode
             ):
-                self.send_response(http.HTTPStatus.FORBIDDEN)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.end_headers()
-                self.wfile.write(b'{"error": "forbidden: invalid Origin header"}')
+                _reject_prebody(
+                    http.HTTPStatus.FORBIDDEN,
+                    b'{"error": "forbidden: invalid Origin header"}',
+                    include_cors=False,
+                )
                 return
 
             if self.headers.get("Transfer-Encoding"):
-                self.send_response(http.HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self._cors_headers()
-                self.end_headers()
-                self.wfile.write(b'{"error": "Payload Too Large"}')
+                _reject_prebody(
+                    http.HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                    b'{"error": "Payload Too Large"}',
+                )
                 return
 
             raw_len = self.headers.get("Content-Length", "0")
             try:
                 length = int(raw_len)
             except ValueError:
-                self.send_response(http.HTTPStatus.BAD_REQUEST)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self._cors_headers()
-                self.end_headers()
-                self.wfile.write(b'{"error": "Invalid Content-Length"}')
+                _reject_prebody(
+                    http.HTTPStatus.BAD_REQUEST,
+                    b'{"error": "Invalid Content-Length"}',
+                )
                 return
 
             if length < 0 or length > self.MAX_POST_BODY_BYTES:
-                self.send_response(http.HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self._cors_headers()
-                self.end_headers()
-                self.wfile.write(b'{"error": "Payload Too Large (max 1 MiB)"}')
+                _reject_prebody(
+                    http.HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                    b'{"error": "Payload Too Large (max 1 MiB)"}',
+                )
                 return
 
             if not self._validate_token(is_post=True):
-                self.send_response(http.HTTPStatus.UNAUTHORIZED)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self._cors_headers()
-                self.end_headers()
-                self.wfile.write(b'{"error": "unauthorized"}')
+                _reject_prebody(
+                    http.HTTPStatus.UNAUTHORIZED,
+                    b'{"error": "unauthorized"}',
+                )
                 return
 
             content_type = (self.headers.get("Content-Type") or "").lower()
             if not content_type.startswith("application/json"):
-                self.send_response(http.HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self._cors_headers()
-                self.end_headers()
-                self.wfile.write(b'{"error": "Content-Type must be application/json"}')
+                _reject_prebody(
+                    http.HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                    b'{"error": "Content-Type must be application/json"}',
+                )
                 return
 
             parsed = urllib.parse.urlparse(self.path)
@@ -9709,6 +9727,16 @@ def create_graph_request_handler(
     return GraphRequestHandler
 
 
+class LocalThreadingHTTPServer(http.server.ThreadingHTTPServer):
+    """ThreadingHTTPServer that skips blocking reverse-DNS `socket.getfqdn()` on bind."""
+
+    def server_bind(self) -> None:
+        super(http.server.HTTPServer, self).server_bind()
+        host, port = self.server_address[:2]
+        self.server_name = str(host or "127.0.0.1")
+        self.server_port = int(port)
+
+
 def serve_vault_graph(
     vault_root: Path,
     port: int = 8765,
@@ -9731,7 +9759,7 @@ def serve_vault_graph(
     )
 
     bind_host = "127.0.0.1" if sidecar_mode else host
-    with http.server.ThreadingHTTPServer((bind_host, port), handler_cls) as srv:
+    with LocalThreadingHTTPServer((bind_host, port), handler_cls) as srv:
         logger.info(
             "Serving WebGL Vault Graph Visualizer (%s) on http://%s:%d",
             vault_root,
@@ -9767,6 +9795,7 @@ def resolve_default_vault(arg_vault: str | None) -> Path:
 
 
 def main() -> None:
+    okf.configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Compile or serve an OKF v0.2 Obsidian Vault WebGL 2D/3D Graph Visualizer."
     )

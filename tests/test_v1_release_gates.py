@@ -24,7 +24,6 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import http.client
-import http.server
 import importlib
 import io
 import json
@@ -435,7 +434,8 @@ class TestV1ReleaseGates(unittest.TestCase):
             exp_res = vault_graph.export_graph_html(vault, out_html)
             self.assertTrue(exp_res["success"])
             self.assertTrue(out_html.is_file())
-            self.assertEqual(stat.S_IMODE(out_html.stat().st_mode), 0o600)
+            if os.name != "nt":
+                self.assertEqual(stat.S_IMODE(out_html.stat().st_mode), 0o600)
 
             post_lint = vault_lint.run_vault_lint(vault, strict=True, as_json=False)
             self.assertTrue(post_lint["strict_passed"])
@@ -993,7 +993,7 @@ class TestV1ReleaseGates(unittest.TestCase):
             sidecar_mode=False,
             owner_token=owner_tok,
         )
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+        srv = vault_graph.LocalThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
         port = srv.server_address[1]
         srv.RequestHandlerClass = vault_graph.create_graph_request_handler(
             vault_root=vault,
@@ -1077,7 +1077,11 @@ class TestV1ReleaseGates(unittest.TestCase):
         ro_env = {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
             "HOME": str(user_home),
+            "USERPROFILE": str(user_home),
+            "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
             "TMPDIR": str(user_tmp),
+            "TEMP": str(user_tmp),
+            "TMP": str(user_tmp),
             "XDG_STATE_HOME": str(user_state),
             "XDG_CACHE_HOME": str(user_cache),
             "PLUGIN_DATA": str(user_pdata),
@@ -1096,6 +1100,8 @@ class TestV1ReleaseGates(unittest.TestCase):
                 input=stdin_data,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=30,
                 check=False,
             )
@@ -1173,14 +1179,14 @@ class TestV1ReleaseGates(unittest.TestCase):
 
         # 8. vault_graph.py HTTP server request handling from EROFS plugin mount
         http_probe = (
-            "import http.client, http.server, json, sys, threading; "
+            "import http.client, json, sys, threading; "
             f"sys.path.insert(0, {str(ro_plugin / 'scripts')!r}); "
             "import vault_graph; "
             "from pathlib import Path; "
             f"v = Path({str(vault_dir)!r}); "
             "tok = vault_graph.get_or_create_owner_token(port=0); "
             "cls0 = vault_graph.create_graph_request_handler(v, port=0, owner_token=tok); "
-            "srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), cls0); "
+            "srv = vault_graph.LocalThreadingHTTPServer(('127.0.0.1', 0), cls0); "
             "p = srv.server_address[1]; "
             "srv.RequestHandlerClass = vault_graph.create_graph_request_handler(v, port=p, owner_token=tok); "
             "t = threading.Thread(target=srv.serve_forever, daemon=True); t.start(); "
@@ -1236,7 +1242,11 @@ class TestV1ReleaseGates(unittest.TestCase):
         stripped_env = {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
             "HOME": str(fake_home),
+            "USERPROFILE": str(fake_home),
+            "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
             "TMPDIR": str(self.tmp_dir),
+            "TEMP": str(self.tmp_dir),
+            "TMP": str(self.tmp_dir),
             "XDG_STATE_HOME": str(iso_state),
             "XDG_CACHE_HOME": str(iso_cache),
             "PYTHONDONTWRITEBYTECODE": "1",
@@ -1249,6 +1259,8 @@ class TestV1ReleaseGates(unittest.TestCase):
             env=stripped_env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         self.assertEqual(p_lint.returncode, 0, msg=p_lint.stdout + p_lint.stderr)
@@ -1262,6 +1274,8 @@ class TestV1ReleaseGates(unittest.TestCase):
             env=stripped_env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         self.assertEqual(p_q_canary.returncode, 0)
@@ -1274,6 +1288,8 @@ class TestV1ReleaseGates(unittest.TestCase):
             env=stripped_env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         self.assertEqual(p_q_real.returncode, 0)
@@ -1299,6 +1315,8 @@ class TestV1ReleaseGates(unittest.TestCase):
             env=stripped_env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         self.assertEqual(p_corr.returncode, 0, msg=p_corr.stdout + p_corr.stderr)
@@ -1316,6 +1334,9 @@ class TestV1ReleaseGates(unittest.TestCase):
         # 4. Missing vault path under stripped env with empty HOME exits 2 cleanly without traceback
         empty_home_env = dict(stripped_env)
         empty_home_env["HOME"] = ""
+        empty_home_env["USERPROFILE"] = ""
+        empty_home_env["HOMEDRIVE"] = ""
+        empty_home_env["HOMEPATH"] = ""
         missing_vault = self.tmp_dir / "NoSuchVault"
         for cmd in (
             [sys.executable, "-B", str(SCRIPTS_DIR / "vault_lint.py"), str(missing_vault)],
@@ -1347,6 +1368,8 @@ class TestV1ReleaseGates(unittest.TestCase):
                 env=empty_home_env,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             self.assertEqual(res_missing.returncode, 2, msg=f"Expected exit 2 for {cmd}: {res_missing.stderr}")
@@ -1439,7 +1462,7 @@ class TestV1ReleaseGates(unittest.TestCase):
             self.assertGreaterEqual(g_10k["stats"]["wikiNotes"], 10000)
 
     def test_gate7_version_entrypoints_and_clean_room_3p_gate(self) -> None:
-        """Gate 7: STABILITY.md, 1.4.5 version parity, 13 console entrypoints, and clean-room 3P gate."""
+        """Gate 7: STABILITY.md, 1.4.6 version parity, 13 console entrypoints, and clean-room 3P gate."""
         stability_path = REPO_ROOT / "STABILITY.md"
         self.assertTrue(stability_path.is_file(), "Missing STABILITY.md")
         stability_txt = stability_path.read_text(encoding="utf-8")
@@ -1450,18 +1473,18 @@ class TestV1ReleaseGates(unittest.TestCase):
         self.assertIn("vault_hooks", stability_txt)
         self.assertIn("vault_eval", stability_txt)
 
-        # Version "1.4.5" parity across plugin.json, pyproject.toml, and scripts/__init__.py
+        # Version "1.4.6" parity across plugin.json, pyproject.toml, and scripts/__init__.py
         manifest = json.loads((REPO_ROOT / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest.get("version"), "1.4.5")
+        self.assertEqual(manifest.get("version"), "1.4.6")
 
         py_ver, console_scripts = _parse_pyproject_v1_fields(REPO_ROOT / "pyproject.toml")
-        self.assertEqual(py_ver, "1.4.5")
+        self.assertEqual(py_ver, "1.4.6")
         pyproject_raw = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn("Development Status :: 5 - Production/Stable", pyproject_raw)
         self.assertNotIn("Development Status :: 4 - Beta", pyproject_raw)
 
         scripts_pkg = importlib.import_module("scripts")
-        self.assertEqual(getattr(scripts_pkg, "__version__", None), "1.4.5")
+        self.assertEqual(getattr(scripts_pkg, "__version__", None), "1.4.6")
 
         # All 13 primary vault-* / kc-* console script targets import & resolve to callable functions
         for script_name in EXPECTED_CONSOLE_SCRIPTS:
@@ -1507,7 +1530,7 @@ class TestV1ReleaseGates(unittest.TestCase):
                 output_dir=oss_out,
                 slug="knowledge-compiler",
                 display_name="Knowledge Compiler",
-                version="1.4.5",
+                version="1.4.6",
                 run_tests=True,
             )
         finally:
@@ -1516,12 +1539,12 @@ class TestV1ReleaseGates(unittest.TestCase):
             else:
                 os.environ["_KC_SKIP_NESTED_GATE7"] = prev_skip
 
-        self.assertEqual(summary["version"], "1.4.5")
+        self.assertEqual(summary["version"], "1.4.6")
         self.assertEqual(summary["leakage_violations"], 0)
         self.assertTrue((oss_out / "STABILITY.md").is_file())
         self.assertTrue((oss_out / "scripts" / "__init__.py").is_file())
         oss_manifest = json.loads((oss_out / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(oss_manifest.get("version"), "1.4.5")
+        self.assertEqual(oss_manifest.get("version"), "1.4.6")
 
 
 if __name__ == "__main__":

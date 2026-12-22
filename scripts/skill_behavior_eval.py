@@ -759,7 +759,7 @@ def build_baseline_snapshot(
     """
     existing = dict(existing_baseline or {})
     resolved_surface = surface or str(existing.get("surface") or "oss")
-    resolved_version = baseline_version or str(existing.get("baseline_version") or "1.4.5")
+    resolved_version = baseline_version or str(existing.get("baseline_version") or "1.4.6")
     resolved_commit = baseline_commit or _git_head_short_sha(repo_root)
 
     skills_map: dict[str, dict[str, Any]] = {}

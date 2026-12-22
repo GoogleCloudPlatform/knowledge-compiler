@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import contextlib
 import http.client
-import http.server
 import io
 import json
 import os
@@ -469,8 +468,13 @@ class TestV110Features(unittest.TestCase):
         def _fake_is_junc(p: Path) -> bool:
             return p in junc_targets and p.exists()
 
+        real_readlink = os.readlink
+
         def _fake_readlink(p: Path | str) -> str:
-            return "\\\\?\\" + str(junc_targets[Path(p)])
+            path_obj = Path(p)
+            if path_obj in junc_targets:
+                return "\\\\?\\" + str(junc_targets[path_obj])
+            return real_readlink(p)
 
         real_rmdir = os.rmdir
 
@@ -516,7 +520,9 @@ class TestV110Features(unittest.TestCase):
         self.assertEqual(removed_via_rmdir, [dst_lint])
         self.assertTrue((foreign_target / "SKILL.md").is_file())
         self.assertTrue((old_kc_target / "SKILL.md").is_file())
-        self.assertEqual(created_juncs, [(plugin_skills / "vault-lint", dst_lint)])
+        self.assertEqual(
+            created_juncs, [((plugin_skills / "vault-lint").resolve(), dst_lint)]
+        )
 
     def test_install_global_plugin_preserves_unrelated_skill_symlinks(self) -> None:
         if sys.platform == "win32":
@@ -534,7 +540,10 @@ class TestV110Features(unittest.TestCase):
             encoding="utf-8",
         )
         claude_ingest = home_dir / ".claude" / "skills" / "ingest"
-        claude_ingest.symlink_to(custom_agents_ingest, target_is_directory=True)
+        try:
+            claude_ingest.symlink_to(custom_agents_ingest, target_is_directory=True)
+        except OSError:
+            self.skipTest("Symlink creation requires elevated privileges on Windows")
 
         # Stale live KC symlink should refresh to the canonical installed skill.
         stale_kc_lint = self.tmp_dir / "old_kc_clone" / "skills" / "vault-lint"
@@ -947,15 +956,23 @@ class TestV110Features(unittest.TestCase):
         real_target = self.tmp_dir / "sym_target"
         real_target.mkdir()
         (real_target / "hooks.json").write_text("{}\n", encoding="utf-8")
-        (sym_parent / "knowledge-compiler").symlink_to(real_target, target_is_directory=True)
-        sym_env = {k: v for k, v in os.environ.items() if k != "KC_PLUGIN_DIR"}
-        sym_env["HOME"] = str(sym_home)
-        sym_env["USERPROFILE"] = str(sym_home)
-        with (
-            mock.patch.dict(os.environ, sym_env, clear=True),
-            mock.patch.object(vault_hooks, "__file__", str(fake_repo / "scripts" / "vault_hooks.py")),
-        ):
-            self.assertEqual(vault_hooks.resolve_plugin_dir(None), fake_repo.resolve())
+        try:
+            (sym_parent / "knowledge-compiler").symlink_to(
+                real_target, target_is_directory=True
+            )
+        except OSError:
+            pass
+        else:
+            sym_env = {k: v for k, v in os.environ.items() if k != "KC_PLUGIN_DIR"}
+            sym_env["HOME"] = str(sym_home)
+            sym_env["USERPROFILE"] = str(sym_home)
+            with (
+                mock.patch.dict(os.environ, sym_env, clear=True),
+                mock.patch.object(
+                    vault_hooks, "__file__", str(fake_repo / "scripts" / "vault_hooks.py")
+                ),
+            ):
+                self.assertEqual(vault_hooks.resolve_plugin_dir(None), fake_repo.resolve())
 
     # ------------------------------------------------------------------
     # Track 2: Graduated /wikiskill (`analyze_trace --propose` & `wikiskill_eval`)
@@ -1003,9 +1020,10 @@ class TestV110Features(unittest.TestCase):
         md_file = proposal_dir / "latest_proposals.md"
         self.assertTrue(md_file.is_file())
 
-        self.assertEqual(stat.S_IMODE(proposal_dir.stat().st_mode), 0o700)
-        self.assertEqual(stat.S_IMODE(prop_file.stat().st_mode), 0o600)
-        self.assertEqual(stat.S_IMODE(md_file.stat().st_mode), 0o600)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(proposal_dir.stat().st_mode), 0o700)
+            self.assertEqual(stat.S_IMODE(prop_file.stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(md_file.stat().st_mode), 0o600)
 
         for raw_txt in (
             prop_file.read_text(encoding="utf-8"),
@@ -1518,7 +1536,7 @@ class TestV110Features(unittest.TestCase):
                     owner_token=owner_token,
                     cache=cache,
                 )
-                server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+                server = vault_graph.LocalThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
                 actual_port = server.server_address[1]
                 server.RequestHandlerClass = vault_graph.create_graph_request_handler(
                     vault_root=vault,

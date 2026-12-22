@@ -61,6 +61,17 @@ MAX_FRONTMATTER_BYTES = 16 * 1024  # 16 KiB hard frontmatter cap
 MAX_YAML_NESTING_DEPTH = 64  # Hard cap on flow/block nesting depth
 
 
+def configure_utf8_stdio() -> None:
+    """Reconfigure stdout/stderr to UTF-8 on platforms with legacy codepages (e.g. Windows cp1252)."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
 def is_reserved_bundle_file(path_or_name: str | os.PathLike[str]) -> bool:
     """Return True if a path or filename is an OKF v0.3 §3.1 reserved metadata file (`index.md`, `log.md`)."""
     raw = os.fspath(path_or_name)

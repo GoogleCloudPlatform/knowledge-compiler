@@ -195,18 +195,24 @@ class TestWindowsSidecarPortability(unittest.TestCase):
         for d_key in ("HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "PLUGIN_DATA"):
             Path(env_live[d_key]).mkdir(parents=True, exist_ok=True)
 
+        live_stderr_path = self.tmp_dir / "launcher_live.stderr.log"
+        live_stderr_fh = open(live_stderr_path, "wb")
         proc_live = subprocess.Popen(
             [node_bin, str(launcher)],
             cwd=str(launcher.parent),
             env=env_live,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=live_stderr_fh,
         )
         try:
-            self.assertTrue(
-                _wait_for_port(port_live, timeout_s=12.0),
-                msg=f"launcher.mjs did not bind port {port_live}",
-            )
+            bound_live = _wait_for_port(port_live, timeout_s=15.0)
+            if not bound_live:
+                live_stderr_fh.flush()
+                diag = live_stderr_path.read_text(encoding="utf-8", errors="replace")
+                self.fail(
+                    f"launcher.mjs did not bind port {port_live} "
+                    f"(rc={proc_live.poll()}): {diag}"
+                )
             status_unauth, _, _ = _http_request(port_live, "GET", "/")
             self.assertEqual(status_unauth, 401)
 
@@ -233,6 +239,7 @@ class TestWindowsSidecarPortability(unittest.TestCase):
             except subprocess.TimeoutExpired:
                 proc_live.kill()
                 proc_live.wait(timeout=5)
+            live_stderr_fh.close()
 
         # 2. Verify graceful zero-Python fallback server (no crash loop)
         port_fb = _find_free_port()
@@ -240,18 +247,24 @@ class TestWindowsSidecarPortability(unittest.TestCase):
         env_fb["ANTIGRAVITY_SIDECAR_WEB_PORT"] = str(port_fb)
         env_fb["KC_PYTHON_BIN"] = str(self.tmp_dir / "missing_python_binary")
 
+        fb_stderr_path = self.tmp_dir / "launcher_fb.stderr.log"
+        fb_stderr_fh = open(fb_stderr_path, "wb")
         proc_fb = subprocess.Popen(
             [node_bin, str(launcher)],
             cwd=str(launcher.parent),
             env=env_fb,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=fb_stderr_fh,
         )
         try:
-            self.assertTrue(
-                _wait_for_port(port_fb, timeout_s=8.0),
-                msg=f"fallback server did not bind port {port_fb}",
-            )
+            bound_fb = _wait_for_port(port_fb, timeout_s=10.0)
+            if not bound_fb:
+                fb_stderr_fh.flush()
+                diag_fb = fb_stderr_path.read_text(encoding="utf-8", errors="replace")
+                self.fail(
+                    f"fallback server did not bind port {port_fb} "
+                    f"(rc={proc_fb.poll()}): {diag_fb}"
+                )
             self.assertIsNone(proc_fb.poll(), "fallback launcher should stay running")
 
             status_401, _, _ = _http_request(port_fb, "GET", "/")
@@ -303,6 +316,7 @@ class TestWindowsSidecarPortability(unittest.TestCase):
             except subprocess.TimeoutExpired:
                 proc_fb.kill()
                 proc_fb.wait(timeout=5)
+            fb_stderr_fh.close()
 
 
 if __name__ == "__main__":

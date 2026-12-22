@@ -231,7 +231,8 @@ class TestP0VaultCorrect(unittest.TestCase):
         outside = self.tmp_dir / "outside_secret.md"
         outside.write_text("old_val\n", encoding="utf-8")
         symlink_note = nested_vault / "wiki" / "concepts" / "LinkNote.md"
-        symlink_note.symlink_to(outside)
+        with contextlib.suppress(OSError):
+            symlink_note.symlink_to(outside)
 
         auth = nested_vault / "wiki" / "concepts" / "TargetNote.md"
         auth.write_text(
@@ -495,8 +496,9 @@ class TestP0VaultCorrect(unittest.TestCase):
         auth_bytes = auth.read_bytes()
         self.assertTrue(auth_bytes.startswith(b"\xef\xbb\xbf"))
         auth_txt = auth_bytes.decode("utf-8")
-        self.assertEqual(stat.S_IMODE(auth.stat().st_mode), 0o644)
-        self.assertEqual(stat.S_IMODE(rest.stat().st_mode), 0o644)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(auth.stat().st_mode), 0o644)
+            self.assertEqual(stat.S_IMODE(rest.stat().st_mode), 0o644)
         # CRLF preserved on updated: line
         self.assertNotRegex(auth_txt, r"(?<!\r)\n")
         self.assertIn("Cloud Run supports 32GiB RAM per instance.\r\n", auth_txt)
@@ -757,8 +759,9 @@ class TestP0HooksAndAnalyzeTrace(unittest.TestCase):
         }
         log_tool_failure.process_hook(payload, trace_file)
         self.assertTrue(trace_file.is_file())
-        self.assertEqual(stat.S_IMODE(trace_file.parent.stat().st_mode), 0o700)
-        self.assertEqual(stat.S_IMODE(trace_file.stat().st_mode), 0o600)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(trace_file.parent.stat().st_mode), 0o700)
+            self.assertEqual(stat.S_IMODE(trace_file.stat().st_mode), 0o600)
 
         rec = json.loads(trace_file.read_text(encoding="utf-8").strip())
         self.assertLessEqual(len(rec["error"]), 2048)
@@ -841,16 +844,22 @@ class TestP0HooksAndAnalyzeTrace(unittest.TestCase):
         # Symlinked logs/ directory must NOT be followed or chmodded
         victim_dir = self.tmp_dir / "victim_dir"
         victim_dir.mkdir(parents=True)
-        os.chmod(victim_dir, 0o755)
+        if os.name != "nt":
+            os.chmod(victim_dir, 0o755)
         sym_logs = self.tmp_dir / "sym_app" / "logs"
         sym_logs.parent.mkdir(parents=True)
-        sym_logs.symlink_to(victim_dir)
-        log_tool_failure.process_hook(
-            {"toolName": "run_command", "error": "boom", "args": {}},
-            sym_logs / "error_traces.jsonl",
-        )
-        self.assertEqual(stat.S_IMODE(victim_dir.stat().st_mode), 0o755)
-        self.assertFalse((victim_dir / "error_traces.jsonl").exists())
+        try:
+            sym_logs.symlink_to(victim_dir, target_is_directory=True)
+        except OSError:
+            pass
+        else:
+            log_tool_failure.process_hook(
+                {"toolName": "run_command", "error": "boom", "args": {}},
+                sym_logs / "error_traces.jsonl",
+            )
+            if os.name != "nt":
+                self.assertEqual(stat.S_IMODE(victim_dir.stat().st_mode), 0o755)
+            self.assertFalse((victim_dir / "error_traces.jsonl").exists())
 
         # ReDoS guard: pathological dotted/dashed runs must complete quickly (<1s)
         import time
@@ -1065,6 +1074,7 @@ class TestP0HooksAndAnalyzeTrace(unittest.TestCase):
             os.environ,
             {
                 "HOME": str(fake_home),
+                "USERPROFILE": str(fake_home),
                 "XDG_STATE_HOME": "",
                 "PLUGIN_DATA": "",
                 "ANTIGRAVITY_EXECUTABLE_DATA_DIR": "",

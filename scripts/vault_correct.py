@@ -179,12 +179,14 @@ def find_vault_root(start_path: Optional[Path] = None) -> Path:
             return parent
 
     vault_env = os.environ.get("OBSIDIAN_VAULT_PATH") or os.environ.get("KC_VAULT_PATH")
-    default_vault = (
-        Path(vault_env).expanduser().resolve()
-        if vault_env
-        else (Path.home() / "ObsidianVault")
-    )
-    if (default_vault / "wiki").is_dir():
+    if vault_env:
+        default_vault = Path(vault_env).expanduser().resolve()
+    else:
+        try:
+            default_vault = (Path.home() / "ObsidianVault").resolve()
+        except RuntimeError:
+            default_vault = None
+    if default_vault is not None and (default_vault / "wiki").is_dir():
         return default_vault
 
     return cwd
@@ -1427,6 +1429,7 @@ def execute_vault_correction(
 
 
 def main(argv: Optional[List[str]] = None) -> None:
+    okf.configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Sweep a corrected fact through the OKF v0.2 Knowledge Compiler vault (Plan/Diff preview by default; pass --apply to write)."
     )

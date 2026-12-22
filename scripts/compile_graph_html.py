@@ -55,6 +55,13 @@ def compile_and_verify(vault_path: Path, output_html: Path | None = None) -> dic
 
 
 def main() -> int:
+    for _stream in (sys.stdout, sys.stderr):
+        _reconf = getattr(_stream, "reconfigure", None)
+        if callable(_reconf):
+            try:
+                _reconf(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
     parser = argparse.ArgumentParser(
         description="Compile standalone OKF v0.2 WebGL HTML graph and verify 100% graph health."
     )
