@@ -367,6 +367,8 @@ def build_entity_archetype_map(
     entities_dir = vault_root / "wiki" / "entities"
     if entities_dir.exists():
         for file in sorted(entities_dir.glob("*.md")):
+            if _is_bundle_metadata(file):
+                continue
             stem = file.stem
             try:
                 text = file.read_text(encoding="utf-8", errors="ignore")
@@ -528,7 +530,7 @@ def discover_customer_entities(vault_root: Path) -> Set[str]:
     entities_dir = vault_root / "wiki" / "entities"
     if entities_dir.exists():
         for file in entities_dir.glob("*.md"):
-            if file.stem in PUBLIC_TECH_ENTITIES:
+            if _is_bundle_metadata(file) or file.stem in PUBLIC_TECH_ENTITIES:
                 continue
             try:
                 text = file.read_text(encoding="utf-8", errors="ignore")
@@ -544,9 +546,9 @@ def discover_customer_entities(vault_root: Path) -> Set[str]:
     return customers
 
 
-def _is_bundle_metadata(path: Path) -> bool:
-    """OKF reserves index.md and log.md at every level of the bundle."""
-    return path.name.lower() in {"index.md", "log.md"}
+def _is_bundle_metadata(path: Path | str) -> bool:
+    """Return True for OKF v0.3 §3.1 reserved filenames (`index.md`, `log.md`) at any directory level."""
+    return okf.is_reserved_bundle_file(path)
 
 
 def is_path_blocked(rel_path: str) -> Tuple[bool, str]:
@@ -1547,10 +1549,12 @@ def collect_egress_customer_names(vault_root: Optional[Path] = None) -> Set[str]
             except Exception:
                 pass
 
-        # 2. wiki/entities/ stems (excluding PUBLIC_TECH_ENTITIES)
+        # 2. wiki/entities/ stems (excluding PUBLIC_TECH_ENTITIES and reserved OKF metadata)
         entities_dir = vault_root / "wiki" / "entities"
         if entities_dir.is_dir():
             for file in entities_dir.rglob("*.md"):
+                if _is_bundle_metadata(file):
+                    continue
                 stem = file.stem
                 if stem not in PUBLIC_TECH_ENTITIES:
                     customers.add(stem)
@@ -1765,13 +1769,16 @@ def share_pattern(
             f"File '{pattern_file}' is outside the vault root '{vault_root}'."
         )
 
-    if _is_bundle_metadata(pattern_file):
-        raise SecurityException(f"Cannot share '{rel_path}': reserved OKF bundle file.")
-
     # 1. Enforce Path Isolation Boundary
     blocked, reason = is_path_blocked(rel_path)
     if blocked:
         raise SecurityException(f"Cannot share file '{rel_path}': {reason}")
+
+    # Enforce OKF v0.3 §3.1 / §11.2 reserved metadata boundary (index.md, log.md at any level)
+    if _is_bundle_metadata(pattern_file):
+        raise SecurityException(
+            f"Cannot share '{rel_path}': reserved OKF bundle file."
+        )
 
     # Ensure file originates strictly from concepts or patterns
     if not (
@@ -2349,6 +2356,8 @@ def pull_patterns(
 
 def update_target_index(repo_root: Path, rel_path: str, title: str):
     """Ensures index.md references the pattern file without duplicating existing entries."""
+    if _is_bundle_metadata(rel_path):
+        return
     index_file = repo_root / "index.md"
     if not index_file.exists():
         return
@@ -2580,6 +2589,8 @@ from pathlib import Path
 # Basic link and frontmatter validation
 errors = 0
 for f in Path('wiki').rglob('*.md'):
+    if f.name.lower() in ('index.md', 'log.md'):
+        continue
     content = f.read_text(encoding='utf-8')
     if not content.startswith('---'):
         print(f'Missing frontmatter: {f}')

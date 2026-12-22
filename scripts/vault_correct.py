@@ -362,7 +362,7 @@ def is_historical_note(
     rel_lower = rel_posix.lower()
     parts_lower = tuple(part.lower() for part in rel.parts)
 
-    if rel_lower == "log.md":
+    if rel_lower == "log.md" or parts_lower[-1] == "log.md":
         return True, "Operations audit log is immutable ledger"
 
     if rel_lower == "wiki/skill-impact.md":

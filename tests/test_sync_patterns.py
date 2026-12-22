@@ -150,43 +150,6 @@ Inspect trace at `/home/alice/project/logs/trace.log`.
         self.assertIn("wiki/concepts/ScrubConcept.md", scrub_files)
         self.assertIn("wiki/concepts/BlockedConcept.md", blocked_files)
 
-    def test_audit_ignores_bundle_metadata(self):
-        concepts = self.mock_vault / "wiki" / "concepts"
-        for name in ("index.md", "log.md", "catalog.md"):
-            (concepts / name).write_text("# Example", encoding="utf-8")
-
-        audit = sync_patterns.audit_vault(self.mock_vault)
-        self.assertEqual(
-            [item["file"] for item in audit["clean"]], ["wiki/concepts/catalog.md"]
-        )
-
-    def test_share_rejects_bundle_metadata(self):
-        for name in ("index.md", "log.md"):
-            with self.subTest(name=name):
-                path = self.mock_vault / "wiki" / "patterns" / name
-                path.write_text("# Local metadata", encoding="utf-8")
-                with self.assertRaisesRegex(sync_patterns.SecurityException, "reserved"):
-                    sync_patterns.share_pattern(
-                        path, self.mock_shared_repo, vault_root=self.mock_vault
-                    )
-                self.assertFalse((self.mock_shared_repo / "wiki" / "patterns" / name).exists())
-
-    def test_pull_preserves_local_bundle_metadata_even_with_overwrite(self):
-        for category in ("concepts", "patterns"):
-            for name in ("index.md", "log.md"):
-                rel = Path("wiki") / category / name
-                (self.mock_shared_repo / rel).write_text("# Shared", encoding="utf-8")
-                (self.mock_vault / rel).write_text("# Local", encoding="utf-8")
-
-        result = sync_patterns.pull_patterns(
-            self.mock_shared_repo, vault_root=self.mock_vault, overwrite=True
-        )
-        self.assertEqual(result["pulled_files"], [])
-        for category in ("concepts", "patterns"):
-            for name in ("index.md", "log.md"):
-                path = self.mock_vault / "wiki" / category / name
-                self.assertEqual(path.read_text(encoding="utf-8"), "# Local")
-
     def test_share_security_enforcement(self):
         """Test sharing raises SecurityException when trying to share private/raw/eval notes."""
         # Test sharing from raw/
@@ -829,6 +792,236 @@ Prevents infinite LLM recursion loops.
         self.assertLess(merged.index(f"## {today}"), merged.index("## 2026-01-01"))
         self.assertIn("- **share** | [[Retry Pattern]]", merged)
         self.assertIn("- **pull** | Synchronized 2 shared pattern(s)", merged)
+
+    def test_audit_ignores_bundle_metadata_and_starter_vault_subindexes(self):
+        """Regression test for Issue #39 / PR #40: audit must skip reserved OKF index.md and log.md at all levels."""
+        for category in ("concepts", "patterns"):
+            cat_dir = self.mock_vault / "wiki" / category
+            for name in ("index.md", "log.md", "INDEX.MD", "Log.md"):
+                (cat_dir / name).write_text("# Reserved metadata\n", encoding="utf-8")
+        (self.mock_vault / "wiki" / "concepts" / "catalog.md").write_text(
+            "---\ntitle: Catalog\ntype: concept\n---\n# Catalog\nClean concept.\n",
+            encoding="utf-8",
+        )
+
+        audit = sync_patterns.audit_vault(self.mock_vault)
+        all_listed = [
+            item["file"]
+            for bucket in ("clean", "scrub_needed", "blocked")
+            for item in audit[bucket]
+        ]
+        self.assertEqual(all_listed, ["wiki/concepts/catalog.md"])
+
+        starter_vault = Path(__file__).resolve().parent.parent / "examples" / "starter-vault"
+        if starter_vault.is_dir():
+            sv_audit = sync_patterns.audit_vault(starter_vault)
+            sv_files = [
+                item["file"]
+                for bucket in ("clean", "scrub_needed", "blocked")
+                for item in sv_audit[bucket]
+            ]
+            self.assertGreater(len(sv_files), 0)
+            for rel in sv_files:
+                self.assertFalse(
+                    okf.is_reserved_bundle_file(rel),
+                    f"Reserved OKF metadata file leaked into starter-vault audit: {rel}",
+                )
+
+    def test_share_rejects_bundle_metadata_and_preserves_path_isolation(self):
+        """Regression test for Issue #39 / PR #40: share rejects reserved files before writing, keeping path-isolation errors intact."""
+        orig_index = (self.mock_shared_repo / "index.md").read_text(encoding="utf-8")
+        orig_log = (self.mock_shared_repo / "log.md").read_text(encoding="utf-8")
+
+        for rel_str in (
+            "wiki/concepts/index.md",
+            "wiki/concepts/log.md",
+            "wiki/patterns/index.md",
+            "wiki/patterns/log.md",
+            "wiki/patterns/INDEX.MD",
+            "wiki/patterns/Log.md",
+            "index.md",
+            "log.md",
+        ):
+            with self.subTest(rel_path=rel_str):
+                path = self.mock_vault / rel_str
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("# Local metadata\n", encoding="utf-8")
+                with self.assertRaisesRegex(sync_patterns.SecurityException, "reserved"):
+                    sync_patterns.share_pattern(
+                        path, self.mock_shared_repo, vault_root=self.mock_vault
+                    )
+                if rel_str.startswith("wiki/"):
+                    self.assertFalse((self.mock_shared_repo / rel_str).exists())
+
+        # Root index.md and log.md of shared repo remain completely unchanged
+        self.assertEqual(
+            (self.mock_shared_repo / "index.md").read_text(encoding="utf-8"), orig_index
+        )
+        self.assertEqual(
+            (self.mock_shared_repo / "log.md").read_text(encoding="utf-8"), orig_log
+        )
+
+        # Path isolation errors for raw/index.md and wiki/entities/index.md remain preserved
+        for blocked_rel in ("raw/index.md", "wiki/entities/index.md"):
+            with self.subTest(blocked_rel=blocked_rel):
+                p = self.mock_vault / blocked_rel
+                p.write_text("# Private metadata\n", encoding="utf-8")
+                with self.assertRaisesRegex(
+                    sync_patterns.SecurityException, "blocked pattern"
+                ):
+                    sync_patterns.share_pattern(
+                        p, self.mock_shared_repo, vault_root=self.mock_vault
+                    )
+
+        # Defense-in-depth: direct update_target_index refuses reserved filenames
+        sync_patterns.update_target_index(
+            self.mock_shared_repo, "wiki/patterns/index.md", "index"
+        )
+        sync_patterns.update_target_index(
+            self.mock_shared_repo, "wiki/patterns/log.md", "log"
+        )
+        self.assertEqual(
+            (self.mock_shared_repo / "index.md").read_text(encoding="utf-8"), orig_index
+        )
+
+    def test_pull_preserves_local_bundle_metadata_and_starter_vault_cli_repro(self):
+        """Regression test for Issue #39 / PR #40: pull skips reserved files (even with overwrite=True) and passes CLI starter-vault repro."""
+        import subprocess
+        import init_vault
+
+        for category in ("concepts", "patterns"):
+            for name in ("index.md", "log.md"):
+                rel = Path("wiki") / category / name
+                (self.mock_shared_repo / rel).write_text("# Shared\n", encoding="utf-8")
+                (self.mock_vault / rel).write_text("# Local\n", encoding="utf-8")
+
+        result = sync_patterns.pull_patterns(
+            self.mock_shared_repo, vault_root=self.mock_vault, overwrite=True
+        )
+        self.assertEqual(result["pulled_files"], [])
+        for category in ("concepts", "patterns"):
+            for name in ("index.md", "log.md"):
+                path = self.mock_vault / "wiki" / category / name
+                self.assertEqual(path.read_text(encoding="utf-8"), "# Local\n")
+        local_root_idx = (self.mock_vault / "index.md").read_text(encoding="utf-8")
+        self.assertNotIn("|index]]", local_root_idx)
+        self.assertNotIn("|log]]", local_root_idx)
+
+        # End-to-end CLI repro from Issue #39 using examples/starter-vault
+        starter_vault = Path(__file__).resolve().parent.parent / "examples" / "starter-vault"
+        scripts_dir = Path(__file__).resolve().parent.parent / "scripts"
+        if starter_vault.is_dir():
+            personal = Path(self.test_dir) / "issue39_personal"
+            shared = Path(self.test_dir) / "issue39_shared"
+            init_vault.init_vault(personal, quiet=True)
+            init_vault.init_vault(shared, quiet=True)
+
+            r_pull = subprocess.run(
+                [
+                    sys.executable,
+                    str(scripts_dir / "sync_patterns.py"),
+                    "pull",
+                    "--vault",
+                    str(personal),
+                    "--repo-dir",
+                    str(starter_vault),
+                    "--no-git-pull",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_pull.returncode, 0, r_pull.stdout + r_pull.stderr)
+            self.assertFalse((personal / "wiki" / "concepts" / "index.md").exists())
+            self.assertFalse((personal / "wiki" / "patterns" / "index.md").exists())
+            p_idx = (personal / "index.md").read_text(encoding="utf-8")
+            self.assertNotIn("|index]]", p_idx)
+            self.assertNotIn("|log]]", p_idx)
+            self.assertIn("BigQuery Partitioning and Clustering", p_idx)
+
+            # Explicit CLI share of subdirectory index.md and log.md must exit 1
+            (personal / "wiki" / "patterns" / "index.md").write_text(
+                "# Patterns Index\n", encoding="utf-8"
+            )
+            (personal / "wiki" / "patterns" / "log.md").write_text(
+                "# Patterns Log\n", encoding="utf-8"
+            )
+            for reserved_arg in ("wiki/patterns/index.md", "wiki/patterns/log.md"):
+                r_share = subprocess.run(
+                    [
+                        sys.executable,
+                        str(scripts_dir / "sync_patterns.py"),
+                        "share",
+                        reserved_arg,
+                        "--vault",
+                        str(personal),
+                        "--repo-dir",
+                        str(shared),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(r_share.returncode, 1, r_share.stdout + r_share.stderr)
+                self.assertIn("reserved", (r_share.stdout + r_share.stderr).lower())
+                self.assertFalse((shared / reserved_arg).exists())
+
+    def test_reserved_metadata_across_entity_discovery_lint_yml_and_sibling_modules(self):
+        """Regression test for sibling root causes: entities discovery, generated lint.yml, federation, and sanitize_check."""
+        import subprocess
+        import federation_provider
+        import sanitize_check
+
+        # 1. Mixed-case wiki/entities/INDEX.md, INDEX.MD, and Log.md must never pollute customer/egress maps
+        for entity_meta in ("INDEX.md", "INDEX.MD", "Log.md"):
+            (self.mock_vault / "wiki" / "entities" / entity_meta).write_text(
+                "# Entities Reserved Metadata\n\n## 2026-12-22\n- Init.\n",
+                encoding="utf-8",
+            )
+        archetypes, _ = sync_patterns.build_entity_archetype_map(self.mock_vault)
+        egress_names = sync_patterns.collect_egress_customer_names(self.mock_vault)
+        discovered = sync_patterns.discover_customer_entities(self.mock_vault)
+        for bad_stem in ("INDEX", "Log", "index", "log"):
+            self.assertNotIn(bad_stem, archetypes)
+            self.assertNotIn(bad_stem, egress_names)
+            self.assertNotIn(bad_stem, discovered)
+
+        # 2. init_patterns_repo generated .github/workflows/lint.yml must allow frontmatter-free index.md / log.md
+        (self.mock_shared_repo / "wiki" / "index.md").write_text("# Wiki Index\n", encoding="utf-8")
+        (self.mock_shared_repo / "wiki" / "concepts" / "index.md").write_text("# Concepts Index\n", encoding="utf-8")
+        (self.mock_shared_repo / "wiki" / "patterns" / "log.md").write_text("# Patterns Log\n", encoding="utf-8")
+        (self.mock_shared_repo / "wiki" / "patterns" / "ValidPattern.md").write_text(
+            "---\ntitle: Valid Pattern\ntype: pattern\ncreated: 2026-12-22\nupdated: 2026-12-22\ntags: [cloud]\nstatus: stable\n---\n# Valid Pattern\nBody.\n",
+            encoding="utf-8",
+        )
+        lint_yml = (self.mock_shared_repo / ".github" / "workflows" / "lint.yml").read_text(encoding="utf-8")
+        self.assertIn("index.md", lint_yml)
+        self.assertIn("log.md", lint_yml)
+        m_py = sync_patterns.re.search(r'python3 -c "\n([\s\S]*?)\n"', lint_yml)
+        self.assertIsNotNone(m_py)
+        r_wf = subprocess.run(
+            [sys.executable, "-c", m_py.group(1)],
+            cwd=str(self.mock_shared_repo),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(r_wf.returncode, 0, r_wf.stdout + r_wf.stderr)
+
+        # 3. federation_provider.list_ce_patterns_catalog must skip reserved files
+        fed_items = federation_provider.list_ce_patterns_catalog(self.mock_shared_repo)
+        self.assertEqual([x["rel_path"] for x in fed_items], ["wiki/patterns/ValidPattern.md"])
+
+        # 4. sanitize_check must not flag frontmatter-free wiki/**/index.md or log.md as okf_frontmatter errors
+        sc_res = sanitize_check.run_sanitize_check(
+            [self.mock_shared_repo],
+            repo_root=self.mock_shared_repo,
+            vault_root=self.mock_vault,
+            strict=True,
+            fix=False,
+        )
+        fm_violations = [v for v in sc_res["violations"] if v["category"] == "okf_frontmatter"]
+        self.assertEqual(fm_violations, [], fm_violations)
 
 
 if __name__ == "__main__":

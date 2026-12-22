@@ -702,6 +702,8 @@ def iter_vault_markdown_files(
             for fname in sorted(filenames):
                 if not fname.endswith(".md") or fname in IGNORED_PATH_PARTS:
                     continue
+                if okf.is_reserved_bundle_file(fname):
+                    continue
                 f_path = walk_path / fname
                 if f_path.is_symlink() or not f_path.is_file():
                     continue

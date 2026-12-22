@@ -34,6 +34,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+import okf  # noqa: E402
 from sync_patterns import (  # noqa: E402
     BLOCKED_KEYWORD_PATTERNS,
     DEFAULT_CUSTOMER_ANONYMIZATIONS,
@@ -143,6 +144,8 @@ def list_ce_patterns_catalog(
         if not dir_path.is_dir():
             continue
         for md_file in sorted(dir_path.glob("*.md")):
+            if okf.is_reserved_bundle_file(md_file):
+                continue
             content = md_file.read_text(encoding="utf-8", errors="ignore")
             fm: dict[str, Any] = {}
             yaml_text: str | None = None

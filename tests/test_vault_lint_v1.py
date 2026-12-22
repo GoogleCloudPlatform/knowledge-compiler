@@ -1014,6 +1014,35 @@ class TestVaultLintV1Conformance(unittest.TestCase):
             [{"source": "wiki/concepts/Alpha Concept.md", "target": "../entities/Does Not Exist.md"}],
         )
 
+    def test_migrate_v03_normalizes_nested_subdirectory_log_files(self) -> None:
+        """OKF v0.3 §9: --migrate-v03 strips frontmatter and normalizes headings on nested wiki/**/log.md."""
+        vault = self.tmp_dir / "nested_sublog_vault"
+        (vault / "wiki" / "patterns").mkdir(parents=True)
+        (vault / "index.md").write_text(
+            '---\nokf_version: "0.3"\ntitle: "Test Vault"\ndescription: "Desc"\n---\n# Index\n\n- [Pattern A](wiki/patterns/Pattern%20A.md)\n',
+            encoding="utf-8",
+        )
+        (vault / "log.md").write_text("# Log\n\n## 2026-12-22\n- **init** | Init.\n", encoding="utf-8")
+        (vault / "wiki" / "patterns" / "Pattern A.md").write_text(
+            '---\ntitle: "Pattern A"\ntype: pattern\nstatus: stable\n---\n# Pattern A\nBody.\n',
+            encoding="utf-8",
+        )
+        sub_log = vault / "wiki" / "patterns" / "log.md"
+        sub_log.write_text(
+            '---\ntype: log\ntitle: "Patterns Log"\n---\n# Patterns Log\n\n## [2026-10-01] init\n- First entry.\n\n## [2026-12-22] update\n- Latest entry.\n',
+            encoding="utf-8",
+        )
+
+        code, out, _ = self._run_cli([str(vault), "--fix", "--migrate-v03", "--strict", "--json"])
+        rep = json.loads(out)
+        self.assertEqual(code, 0, rep)
+        self.assertTrue(rep["strict_passed"], rep)
+        self.assertIn("wiki/patterns/log.md", rep["migrated_v03_files"])
+        migrated_txt = sub_log.read_text(encoding="utf-8")
+        self.assertFalse(migrated_txt.startswith("---"))
+        self.assertIn("## 2026-12-22", migrated_txt)
+        self.assertLess(migrated_txt.index("## 2026-12-22"), migrated_txt.index("## 2026-10-01"))
+
 
 if __name__ == "__main__":
     unittest.main()

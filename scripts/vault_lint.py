@@ -61,7 +61,7 @@ UPSTREAM_OKF_COMMITS_API_URL = (
 IGNORED_DIR_NAMES = frozenset(
     {".obsidian", ".git", "__pycache__", ".venv", ".agents", ".gemini"}
 )
-RESERVED_BUNDLE_FILENAMES = frozenset({"index.md", "log.md"})
+RESERVED_BUNDLE_FILENAMES = okf.RESERVED_BUNDLE_FILENAMES
 _PROTECTED_LINT_FIX_FILENAMES = frozenset(
     {
         "gemini.md",
@@ -2518,17 +2518,17 @@ def migrate_vault_to_v03(vault_root: Path, portable_links: bool = False) -> dict
                 _atomic_write_text(root_index, new_content)
                 migrated_files.append("index.md")
 
-    # 2. Root log.md (and wiki/log.md if present) -> frontmatter-free ## YYYY-MM-DD newest-first
-    for log_cand in (v_root / "log.md", v_root / "wiki" / "log.md"):
-        if log_cand.is_file() and not log_cand.is_symlink():
-            orig, ok_u8 = _read_text_preserve_eol(log_cand)
-            if ok_u8:
-                new_log, changed = _migrate_log_content_to_v03(orig)
-                if changed:
-                    _atomic_write_text(log_cand, new_log)
-                    migrated_files.append(log_cand.relative_to(v_root).as_posix())
+    # 2. Root log.md -> frontmatter-free ## YYYY-MM-DD newest-first
+    root_log_cand = v_root / "log.md"
+    if root_log_cand.is_file() and not root_log_cand.is_symlink():
+        orig, ok_u8 = _read_text_preserve_eol(root_log_cand)
+        if ok_u8:
+            new_log, changed = _migrate_log_content_to_v03(orig)
+            if changed:
+                _atomic_write_text(root_log_cand, new_log)
+                migrated_files.append("log.md")
 
-    # 3. Walk wiki/ for sub-index.md frontmatter stripping & bare bundle-root path prefixing
+    # 3. Walk wiki/ for sub-index.md / sub-log.md normalization & bare bundle-root path prefixing
     wiki_root = v_root / "wiki"
     if wiki_root.is_dir() and not wiki_root.is_symlink():
         for root, dirs, files in os.walk(wiki_root, followlinks=False):
@@ -2558,7 +2558,14 @@ def migrate_vault_to_v03(vault_root: Path, portable_links: bool = False) -> dict
                             migrated_files.append(rel_posix)
                     continue
 
-                if fname.lower() == "log.md" or _is_protected_from_migrate_sources(rel_posix):
+                if fname.lower() == "log.md":
+                    new_sub_log, sub_log_changed = _migrate_log_content_to_v03(orig)
+                    if sub_log_changed:
+                        _atomic_write_text(fp, new_sub_log)
+                        migrated_files.append(rel_posix)
+                    continue
+
+                if _is_protected_from_migrate_sources(rel_posix):
                     continue
 
                 bom = "\ufeff" if orig.startswith("\ufeff") else ""
