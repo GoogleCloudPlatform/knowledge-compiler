@@ -245,30 +245,20 @@ def _is_cjk_char(ch: str) -> bool:
     return cp >= 0x2E80
 
 
-def _append_token_with_folded(tokens: list[str], low_tok: str) -> None:
+def _append_token_with_folded(
+    tokens: list[str], low_tok: str, *, emit_bigrams: bool = True
+) -> None:
     if _is_valid_bm25_token(low_tok):
         tokens.append(low_tok)
     if not low_tok.isascii():
         folded = _fold_diacritics(low_tok).lower()
         if folded != low_tok and _is_valid_bm25_token(folded):
             tokens.append(folded)
-        # Emit overlapping 2-character CJK/Kana bigrams for sub-phrase CJK matching
-        cjk_runs: list[str] = []
-        curr: list[str] = []
-        for ch in low_tok:
-            if _is_cjk_char(ch):
-                curr.append(ch)
-            else:
-                if len(curr) >= 2:
-                    cjk_runs.append("".join(curr))
-                curr = []
-        if len(curr) >= 2:
-            cjk_runs.append("".join(curr))
-        for run in cjk_runs:
-            if len(run) > 2:
-                for i in range(len(run) - 1):
-                    bg = run[i : i + 2]
-                    tokens.append(bg)
+        # A standalone pair is already indexed as the whole token.
+        if emit_bigrams and len(low_tok) > 2:
+            for i in range(1, len(low_tok)):
+                if _is_cjk_char(low_tok[i - 1]) and _is_cjk_char(low_tok[i]):
+                    tokens.append(low_tok[i - 1 : i + 1])
 
 
 def _split_camel_and_acronym(word: str) -> list[str]:
@@ -328,7 +318,8 @@ def tokenize_for_bm25(text: str) -> list[str]:
         if len(sub_parts) <= 1:
             _append_token_with_folded(tokens, low_word)
             continue
-        _append_token_with_folded(tokens, low_word)
+        # The parts below already emit each CJK bigram in the identifier.
+        _append_token_with_folded(tokens, low_word, emit_bigrams=False)
         for part in sub_parts:
             low_part = part.lower()
             if low_part in _STOP_OPERATORS:
