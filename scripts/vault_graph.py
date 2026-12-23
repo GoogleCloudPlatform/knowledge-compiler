@@ -9730,6 +9730,9 @@ def create_graph_request_handler(
 class LocalThreadingHTTPServer(http.server.ThreadingHTTPServer):
     """ThreadingHTTPServer that skips blocking reverse-DNS `socket.getfqdn()` on bind."""
 
+    # Avoid BSD/macOS listen-queue resets under concurrent local requests (default is 5).
+    request_queue_size = 64
+
     def server_bind(self) -> None:
         super(http.server.HTTPServer, self).server_bind()
         host, port = self.server_address[:2]

@@ -115,6 +115,77 @@ class TestVaultQueryBM25(unittest.TestCase):
                 self.assertIn(text.lower(), tokens)
                 self.assertEqual(tokens.count("模型"), count)
 
+    def test_mixed_identifier_cjk_scripts_atomic_leaves_ranking_and_duplicates(self) -> None:
+        """Regression guard for PR #43 across CJK/Kana/Hangul, CamelCase, stop-ops, atomic leaves, ranking, and dedup."""
+        matrix = (
+            ("模型OpenAI模型", "模型", 2),
+            ("AndModel模型", "模型", 1),
+            ("And模型", "模型", 1),
+            ("foo模型Bar", "模型", 1),
+            ("OpenCafé模型", "模型", 1),
+            ("ＡＩ模型", "模型", 1),
+            ("AI模\u200b型", "模型", 1),
+            ("模型1A", "模型", 1),
+            ("模型ABc", "模型", 1),
+            ("模型aB", "模型", 1),
+            ("aB模型", "模型", 1),
+            ("模a型", "模型", 0),
+            ("AI모델", "모델", 1),
+            ("GCPテスト", "テス", 1),
+            ("GCPテスト", "スト", 1),
+            ("OpenAI模型部署", "型部", 1),
+            ("OpenAI模型部署", "部署", 1),
+        )
+        for text, bigram, expected in matrix:
+            with self.subTest(text=text, bigram=bigram):
+                toks = vault_query.tokenize_for_bm25(text)
+                leaves = vault_query._tokenize_atomic_leaves(text)
+                self.assertEqual(toks.count(bigram), expected, msg=f"tokens={toks}")
+                self.assertEqual(leaves.count(bigram), expected, msg=f"leaves={leaves}")
+
+        # Reverse direction & ranking: mixed-identifier query matches standalone CJK note
+        # while ranking an exact mixed-identifier note higher.
+        exact_note = self.vault_root / "wiki" / "concepts" / "ExactMixed.md"
+        exact_note.write_text(
+            "---\ntitle: AI模型 Overview\ntype: concept\nstatus: stable\n---\n"
+            "# AI模型 Overview\n\nAI模型 deployment guide.\n",
+            encoding="utf-8",
+        )
+        plain_note = self.vault_root / "wiki" / "concepts" / "PlainCjk.md"
+        plain_note.write_text(
+            "---\ntitle: 模型 Overview\ntype: concept\nstatus: stable\n---\n"
+            "# 模型 Overview\n\n模型 tuning notes.\n",
+            encoding="utf-8",
+        )
+        hangul_note = self.vault_root / "wiki" / "concepts" / "HangulMixed.md"
+        hangul_note.write_text(
+            "---\ntitle: AI모델 Guide\ntype: concept\nstatus: stable\n---\n"
+            "# AI모델 Guide\n\nAI모델 and GCPテスト notes.\n",
+            encoding="utf-8",
+        )
+
+        rev_hits = vault_query.query_vault(self.vault_root, "AI模型")["results"]
+        rev_ids = [h["id"] for h in rev_hits]
+        self.assertIn("wiki/concepts/ExactMixed.md", rev_ids)
+        self.assertIn("wiki/concepts/PlainCjk.md", rev_ids)
+        self.assertEqual(rev_ids[0], "wiki/concepts/ExactMixed.md")
+
+        # Hangul & Katakana mixed-identifier search parity
+        for term in ("모델", "テス", "スト"):
+            with self.subTest(term=term):
+                hits = vault_query.query_vault(self.vault_root, term)["results"]
+                self.assertEqual([h["id"] for h in hits], ["wiki/concepts/HangulMixed.md"])
+
+        # Pre-ingest duplicate check recognizes mixed-identifier 2-char CJK/Hangul overlap with zero shared Latin words
+        dup_hangul = vault_query.check_duplicate(self.vault_root, "모델")
+        self.assertEqual(dup_hangul["create_safety"], "probable")
+        self.assertEqual(dup_hangul["matches"][0]["id"], "wiki/concepts/HangulMixed.md")
+
+        dup_mixed = vault_query.check_duplicate(self.vault_root, "GCP模型")
+        dup_ids = [m["id"] for m in dup_mixed["matches"]]
+        self.assertIn("wiki/concepts/PlainCjk.md", dup_ids)
+        self.assertIn("wiki/concepts/ExactMixed.md", dup_ids)
+
     def test_multifield_bm25_weights_and_small_vault_positive_idf(self) -> None:
         """Verify positive IDF on 1-note vaults and strict field weight ordering (title > aliases > tags > headings > body)."""
         # Remove default sample notes so we control exact N=1 corpus
