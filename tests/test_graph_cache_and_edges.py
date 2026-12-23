@@ -640,6 +640,7 @@ class TestGraphCacheAndExplicitEdges(unittest.TestCase):
                 cache=server_cache,
             )
             srv = vault_graph.LocalThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+            self.assertGreaterEqual(srv.request_queue_size, 64)
             port = srv.server_address[1]
             srv.RequestHandlerClass = vault_graph.create_graph_request_handler(
                 vault_root=vault,
