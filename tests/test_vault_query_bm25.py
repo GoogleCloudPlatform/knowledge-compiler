@@ -94,6 +94,27 @@ class TestVaultQueryBM25(unittest.TestCase):
         self.assertNotIn("near", toks_hostile)
         self.assertIn("bigquerytable", toks_hostile)
 
+    def test_two_character_cjk_queries_find_mixed_identifiers(self) -> None:
+        note = self.vault_root / "wiki" / "concepts" / "Release.md"
+        note.write_text("# Release\n\nAI模型, GCP東京1, 推理v2.\n", encoding="utf-8")
+        for term in ("模型", "東京", "推理"):
+            with self.subTest(term=term):
+                hits = vault_query.query_vault(self.vault_root, term)["results"]
+                self.assertEqual([hit["id"] for hit in hits], ["wiki/concepts/Release.md"])
+
+    def test_cjk_bigrams_count_occurrences_not_camelcase_wrappers(self) -> None:
+        for text, count in (
+            ("模型", 1),
+            ("OpenAI模型", 1),
+            ("OpenAI模型部署", 1),
+            ("模型API模型", 2),
+            ("模2型", 0),
+        ):
+            with self.subTest(text=text):
+                tokens = vault_query.tokenize_for_bm25(text)
+                self.assertIn(text.lower(), tokens)
+                self.assertEqual(tokens.count("模型"), count)
+
     def test_multifield_bm25_weights_and_small_vault_positive_idf(self) -> None:
         """Verify positive IDF on 1-note vaults and strict field weight ordering (title > aliases > tags > headings > body)."""
         # Remove default sample notes so we control exact N=1 corpus
