@@ -1627,7 +1627,7 @@ class TestKnowledgeCompilerSuite(unittest.TestCase):
         self.assertIn("extract = [", content)
         expected_pins = [
             "python-pptx>=0.6.21,<2.0.0",
-            "pypdf>=4.0.0,<8.0.0",
+            "pypdf>=7.2.0,<8.0.0",
             "python-docx>=1.0.0,<2.0.0",
             "openpyxl>=3.1.0,<4.0.0",
         ]
@@ -1638,6 +1638,18 @@ class TestKnowledgeCompilerSuite(unittest.TestCase):
             all_block = content.split("all = [")[1].split("]")[0]
             for pin in expected_pins:
                 self.assertIn(f'"{pin}"', all_block, f"Missing extract pin from 'all': {pin}")
+
+        worker_reqs = (
+            Path(__file__).resolve().parent.parent
+            / "deploy"
+            / "cloudrun-mcp"
+            / "requirements-worker.txt"
+        )
+        if worker_reqs.is_file():
+            self.assertIn(
+                "pypdf>=7.2.0,<8.0.0",
+                worker_reqs.read_text(encoding="utf-8"),
+            )
 
 
 if __name__ == "__main__":
