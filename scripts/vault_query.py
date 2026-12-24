@@ -914,6 +914,7 @@ def _expand_hits_with_graph(
     expand_hops: int,
     graph_data: dict[str, Any] | None = None,
     seed_k: int = 3,
+    subdirs: tuple[str, ...] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Expand BM25 seed hits across 1-hop typed OKF epistemic edges.
 
@@ -937,10 +938,15 @@ def _expand_hits_with_graph(
 
     nodes_list = graph_data.get("nodes", [])
     edges_list = graph_data.get("edges") or graph_data.get("links") or []
+    # Match the BM25 scan roots before building edges, so out-of-scope
+    # neighbors cannot affect degree weights, alerts, or result slots.
+    roots = {Path(sub.strip("/")) for sub in subdirs} if subdirs is not None else None
     nodes_by_id: dict[str, dict[str, Any]] = {}
     for nd in nodes_list:
         nid = str(nd.get("id") or "")
         if not nid or str(nd.get("source_plane") or "local_vault") != "local_vault":
+            continue
+        if roots is not None and roots.isdisjoint(Path(nid).parents):
             continue
         nodes_by_id[nid] = nd
 
@@ -1198,6 +1204,7 @@ def search_vault(
             include_raw=include_raw,
             expand_hops=hops,
             graph_data=graph_data,
+            subdirs=subdirs,
         )
         return {
             "query": query,
