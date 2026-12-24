@@ -31,6 +31,7 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import init_vault  # noqa: E402
 import mcp_stdio  # noqa: E402
 import vault_eval  # noqa: E402
 import vault_query  # noqa: E402
@@ -84,6 +85,61 @@ class TestVaultEvalAndGraphExpansion(unittest.TestCase):
         )
         self.assertIn(guardrail, [r["id"] for r in both["results"]])
         self.assertIn("CONTRADICTS", {a["type"] for a in both["epistemic_alerts"]})
+
+    def test_graph_expansion_subdir_prefix_isolation_and_nested_folders(self) -> None:
+        """Ensure subdirs filtering avoids sibling-prefix leaks while keeping nested folders and root scans."""
+        with tempfile.TemporaryDirectory(prefix="kc_subdir_graph_") as tmp:
+            v_root = Path(tmp) / "Vault"
+            init_vault.init_vault(v_root)
+
+            nested = v_root / "wiki" / "concepts" / "nested" / "ActiveV2.md"
+            nested.parent.mkdir(parents=True, exist_ok=True)
+            nested.write_text(
+                "---\ntitle: ActiveV2\ntype: concept\nstatus: stable\n"
+                "x-kc-supersedes:\n  - '[[LegacyV1]]'\n---\n"
+                "# ActiveV2\n\nModern replacement for legacy table.\n",
+                encoding="utf-8",
+            )
+            seed = v_root / "wiki" / "concepts" / "LegacyV1.md"
+            seed.write_text(
+                "---\ntitle: LegacyV1\ntype: concept\nstatus: deprecated\n---\n"
+                "# LegacyV1\n\nUniqueLegacyToken deprecated workflow.\n",
+                encoding="utf-8",
+            )
+            sibling = v_root / "wiki" / "concepts_archive" / "TrapNote.md"
+            sibling.parent.mkdir(parents=True, exist_ok=True)
+            sibling.write_text(
+                "---\ntitle: TrapNote\ntype: concept\nstatus: stable\n"
+                "x-kc-contradicts:\n  - '[[LegacyV1]]'\n---\n"
+                "# TrapNote\n\nSibling-prefix folder note.\n",
+                encoding="utf-8",
+            )
+            out_folder = v_root / "wiki" / "patterns" / "Guardrail.md"
+            out_folder.parent.mkdir(parents=True, exist_ok=True)
+            out_folder.write_text(
+                "---\ntitle: Guardrail\ntype: pattern\nstatus: stable\n"
+                "x-kc-contradicts:\n  - '[[LegacyV1]]'\n---\n"
+                "# Guardrail\n\nCross-folder guardrail note.\n",
+                encoding="utf-8",
+            )
+
+            scoped = vault_query.search_vault(
+                v_root, "UniqueLegacyToken", subdirs=("wiki/concepts/",), expand_hops=1
+            )
+            scoped_ids = [r["id"] for r in scoped["results"]]
+            self.assertIn("wiki/concepts/nested/ActiveV2.md", scoped_ids)
+            self.assertNotIn("wiki/concepts_archive/TrapNote.md", scoped_ids)
+            self.assertNotIn("wiki/patterns/Guardrail.md", scoped_ids)
+            self.assertTrue(all(rid.startswith("wiki/concepts/") for rid in scoped_ids))
+            self.assertEqual({a["type"] for a in scoped["epistemic_alerts"]}, {"SUPERSEDES"})
+
+            root_scan = vault_query.search_vault(
+                v_root, "UniqueLegacyToken", subdirs=(".",), expand_hops=1
+            )
+            root_ids = [r["id"] for r in root_scan["results"]]
+            self.assertIn("wiki/concepts_archive/TrapNote.md", root_ids)
+            self.assertIn("wiki/patterns/Guardrail.md", root_ids)
+            self.assertIn("CONTRADICTS", {a["type"] for a in root_scan["epistemic_alerts"]})
 
     def test_expand_hops_backward_compatible_and_promotes_supersedes(self) -> None:
         # Default expand_hops=0 keeps original 1.x response contract unchanged
