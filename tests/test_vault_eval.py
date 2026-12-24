@@ -66,6 +66,25 @@ class TestVaultEvalAndGraphExpansion(unittest.TestCase):
                     f"Duplicate fixture {dcase.get('id')} references missing note: {target}",
                 )
 
+    def test_graph_expansion_respects_search_subdirectories(self) -> None:
+        query = "events_daily_batch unpartitioned legacy table"
+        guardrail = "wiki/patterns/Partition Filter Enforcement Guardrail.md"
+        concepts = vault_query.search_vault(
+            STARTER_VAULT, query, subdirs=("wiki/concepts/",), expand_hops=1
+        )
+        self.assertTrue(all(r["id"].startswith("wiki/concepts/") for r in concepts["results"]))
+        self.assertTrue(any(r["graph_boost"] > 0 for r in concepts["results"]))
+        self.assertEqual({a["type"] for a in concepts["epistemic_alerts"]}, {"SUPERSEDES"})
+        for hit in concepts["results"]:
+            for alert in hit["epistemic_alerts"]:
+                self.assertTrue(alert["related_id"].startswith("wiki/concepts/"))
+
+        both = vault_query.search_vault(
+            STARTER_VAULT, query, subdirs=("wiki/concepts", "wiki/patterns"), expand_hops=1
+        )
+        self.assertIn(guardrail, [r["id"] for r in both["results"]])
+        self.assertIn("CONTRADICTS", {a["type"] for a in both["epistemic_alerts"]})
+
     def test_expand_hops_backward_compatible_and_promotes_supersedes(self) -> None:
         # Default expand_hops=0 keeps original 1.x response contract unchanged
         res0 = vault_query.search_vault(
