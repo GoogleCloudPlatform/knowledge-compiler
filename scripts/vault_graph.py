@@ -940,6 +940,7 @@ def build_vault_graph(
                     _set_graph_alias(sub[:-3].lower(), rel_path)
 
     raw_nodes: dict[str, dict[str, Any]] = {}
+    exact_path_to_rel = {path.lower(): path for path in all_md_files}
     wikilink_pattern = re.compile(r"\[\[([^\[\]\n]{1,512})\]\]")
 
     for rel_path, data in all_md_files.items():
@@ -965,7 +966,12 @@ def build_vault_graph(
 
         # 2. Wikilinks and relative Markdown `.md` links inside masked body
         outbound_typed.extend(_extract_masked_body_wikilinks(cleaned, wikilink_pattern))
-        outbound_typed.extend(_extract_masked_body_markdown_links(cleaned, rel_path))
+        # As in vault_lint, Markdown destinations are paths. A missing file
+        # must not acquire a wikilink edge to an unrelated note by basename.
+        for target, edge_type in _extract_masked_body_markdown_links(cleaned, rel_path):
+            resolved = target if target in all_md_files else exact_path_to_rel.get(target.lower())
+            if resolved:
+                outbound_typed.append((resolved, edge_type))
 
         body_md, excerpt = extract_clean_body_and_excerpt(content)
         group = classify_note(rel_path, fm)

@@ -2176,6 +2176,26 @@ vm.runInContext(appScript, vmCtx);
             "SUPERSEDES",
         )
 
+    def test_broken_markdown_link_does_not_fall_back_to_another_folder(self) -> None:
+        vault = self._tmp_dir / "LinkVault"
+        source = "wiki/guides/Start.md"
+        other = "wiki/archive/Setup.md"
+        valid = "wiki/guides/Next Step.md"
+        self._create_note(vault, other, "# Setup\n")
+        self._create_note(vault, valid, "# Next Step\n")
+        self._create_note(
+            vault,
+            source,
+            "# Start\n[missing](Setup.md) and [next](./next%20step.md#intro)\n",
+        )
+        self._create_note(vault, "wiki/IndexNote.md", "# Notes\n[[Setup]]\n")
+
+        graph = vault_graph.build_vault_graph(vault, ce_patterns_root=self._patterns_dir)
+        edges = {(edge["source"], edge["target"]) for edge in graph["edges"]}
+        self.assertNotIn((source, other), edges)
+        self.assertIn((source, valid), edges)
+        self.assertIn(("wiki/IndexNote.md", other), edges)
+
     def test_fresh_init_vault_relative_markdown_links_and_starter_flag(self) -> None:
         """Fresh init_vault links all 5 anchors via relative Markdown links with 0 orphans and sets isStarterVault."""
         vault = self._tmp_dir / "FreshStarterVault"
@@ -2200,9 +2220,9 @@ vm.runInContext(appScript, vmCtx);
             vault,
             "wiki/concepts/FirstNote.md",
             "---\ntitle: First Note\ntype: concept\nstatus: stable\n---\n"
-            "See [Purpose](../purpose.md), [Web](https://example.com/a.md), "
-            "[Escape](../../../etc/passwd.md), and `[Ignored](../log.md)`.\n"
-            "```markdown\n[Fenced](../GEMINI.md)\n```\n",
+            "See [Purpose](../../purpose.md), [Web](https://example.com/a.md), "
+            "[Escape](../../../etc/passwd.md), and `[Ignored](../../log.md)`.\n"
+            "```markdown\n[Fenced](../../GEMINI.md)\n```\n",
         )
         graph2 = vault_graph.build_vault_graph(
             vault,
