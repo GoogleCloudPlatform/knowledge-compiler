@@ -377,6 +377,11 @@ def evaluate_topology(vault_root: Path) -> dict[str, Any]:
     }
 
 
+def _mean_or_none(scores: list[float]) -> float | None:
+    """Leave a metric unscored when no query contributed to it."""
+    return round(statistics.mean(scores), 4) if scores else None
+
+
 def evaluate_retrieval_arms(
     vault_root: Path,
     retrieval_cases: list[dict[str, Any]],
@@ -562,26 +567,14 @@ def evaluate_retrieval_arms(
         arm_reports[arm_name] = {
             "corpus": "raw/" if is_raw_corpus else "wiki/",
             "evaluated_queries": len(retrieval_cases),
-            "recall_at_1": None if is_raw_corpus else round(statistics.mean(r1_hits), 4),
-            "recall_at_3": None if is_raw_corpus else round(statistics.mean(r3_hits), 4),
-            "recall_at_5": None if is_raw_corpus else round(statistics.mean(r5_hits), 4),
-            "mrr": None if is_raw_corpus else round(statistics.mean(mrr_scores), 4),
-            "ndcg_at_5": None if is_raw_corpus else round(statistics.mean(ndcg5_scores), 4),
-            "multi_hop_full_evidence_at_5": (
-                None
-                if (is_raw_corpus or not multihop_full)
-                else round(statistics.mean(multihop_full), 4)
-            ),
-            "deprecation_win_rate": (
-                None
-                if (is_raw_corpus or not deprecation_wins)
-                else round(statistics.mean(deprecation_wins), 4)
-            ),
-            "epistemic_edge_discovery_rate": (
-                None
-                if (is_raw_corpus or not epistemic_hits)
-                else round(statistics.mean(epistemic_hits), 4)
-            ),
+            "recall_at_1": _mean_or_none(r1_hits),
+            "recall_at_3": _mean_or_none(r3_hits),
+            "recall_at_5": _mean_or_none(r5_hits),
+            "mrr": _mean_or_none(mrr_scores),
+            "ndcg_at_5": _mean_or_none(ndcg5_scores),
+            "multi_hop_full_evidence_at_5": _mean_or_none(multihop_full),
+            "deprecation_win_rate": _mean_or_none(deprecation_wins),
+            "epistemic_edge_discovery_rate": _mean_or_none(epistemic_hits),
             "required_fact_coverage_at_3": (
                 round(statistics.mean(fact_cov_at_3), 4) if fact_cov_at_3 else 0.0
             ),

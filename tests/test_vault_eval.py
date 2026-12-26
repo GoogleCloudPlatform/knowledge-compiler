@@ -289,6 +289,30 @@ class TestVaultEvalAndGraphExpansion(unittest.TestCase):
                 # Writing starter-vault report inside a Git repo is allowed
                 vault_eval.check_personal_vault_airgap(STARTER_VAULT, out_inside_repo)
 
+    def test_out_of_scope_only_suite_reports_abstention_without_ranking(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="kc_eval_oos_") as tmp:
+            suite = Path(tmp) / "abstention.json"
+            data = json.loads(STARTER_SUITE.read_text(encoding="utf-8"))
+            data["vault"] = str(STARTER_VAULT)
+            data["retrieval_cases"] = [
+                {"query": "unmatchedxyzquery", "category": "out_of_scope"}
+            ]
+            suite.write_text(json.dumps(data), encoding="utf-8")
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = vault_eval.main(["--suite", str(suite), "--json"])
+            self.assertEqual(rc, 0, buf.getvalue())
+            report = json.loads(buf.getvalue())
+            self.assertEqual(len(report["retrieval_arms"]), 4)
+            for arm in report["retrieval_arms"].values():
+                self.assertEqual(arm["evaluated_queries"], 1)
+                self.assertEqual(arm["negative_abstention_rate"], 1.0)
+                for key in ("recall_at_1", "recall_at_3", "recall_at_5", "mrr", "ndcg_at_5"):
+                    self.assertIsNone(arm[key])
+            self.assertIn("duplicate_detection", report)
+            self.assertIn("kc-graph-hybrid", vault_eval.render_markdown_report(report))
+
     def test_cli_exit_codes_0_1_2(self) -> None:
         with tempfile.TemporaryDirectory(prefix="kc_eval_cli_") as tmp:
             mini_suite = Path(tmp) / "mini_suite.json"
