@@ -562,6 +562,40 @@ def _is_bundle_metadata(path: Path | str) -> bool:
     return okf.is_reserved_bundle_file(path)
 
 
+def _is_linked(root: Path, rel_path: str) -> bool:
+    """Return True if `rel_path`, or a folder between it and `root`, is a link."""
+    return Path(os.path.realpath(root / rel_path)) != Path(os.path.realpath(root)) / rel_path
+
+
+def _list_shared_notes(repo_root: Path, category: str) -> List[Path]:
+    """List the notes in a category folder of the shared repository, subfolders included.
+
+    In subfolders, only normal files count: hidden folders are left out and links are not followed.
+    """
+    category_dir = repo_root / category
+    notes = list(category_dir.glob("*.md"))
+    if not _is_linked(repo_root, category):
+        for path in category_dir.rglob("*.md"):
+            # `rglob` does not enter linked folders.
+            folders = path.relative_to(category_dir).parts[:-1]
+            if not folders or any(folder.startswith(".") for folder in folders):
+                continue
+            if path.is_file() and not path.is_symlink():
+                notes.append(path)
+    return sorted(notes)
+
+
+def _can_pull_to(vault_root: Path, rel_path: str) -> bool:
+    """Return False if a local link, file or folder is in the way of a note in a subfolder."""
+    if _is_linked(vault_root, rel_path):
+        return False
+    dest_file = vault_root / rel_path
+    folder = dest_file.parent
+    while not folder.exists():
+        folder = folder.parent
+    return folder.is_dir() and not dest_file.is_dir()
+
+
 def is_path_blocked(rel_path: str) -> Tuple[bool, str]:
     """Check if a relative path violates isolation boundaries."""
     norm = "/" + rel_path.lstrip("/")
@@ -2305,7 +2339,8 @@ def pull_patterns(
     Pulls shared concepts and patterns from the shared patterns repository into the local vault.
     Guarantees it only writes to wiki/concepts/ and wiki/patterns/, and preserves
     existing local notes unless the shared pattern has a strictly newer `updated:`
-    frontmatter date (or `overwrite=True` is explicitly passed).
+    frontmatter date (or `overwrite=True` is explicitly passed). A note in a subfolder
+    is returned in `refused_files` if a local link, file or folder is in its way.
     """
     if not source_repo_path.exists() or not source_repo_path.is_dir():
         raise FileNotFoundError(
@@ -2324,6 +2359,7 @@ def pull_patterns(
 
     pulled_files = []
     skipped_up_to_date = []
+    refused_files = []
 
     for category in ["wiki/concepts", "wiki/patterns"]:
         src_cat = source_repo_path / category
@@ -2334,11 +2370,14 @@ def pull_patterns(
         if not dry_run:
             dest_cat.mkdir(parents=True, exist_ok=True)
 
-        for src_file in sorted(src_cat.glob("*.md")):
+        for src_file in _list_shared_notes(source_repo_path, category):
             if _is_bundle_metadata(src_file):
                 continue
-            dest_file = dest_cat / src_file.name
-            rel_path = f"{category}/{src_file.name}"
+            rel_path = src_file.relative_to(source_repo_path).as_posix()
+            dest_file = vault_root / rel_path
+            if src_file.parent != src_cat and not _can_pull_to(vault_root, rel_path):
+                refused_files.append(rel_path)
+                continue
 
             should_copy = True
             if dest_file.exists():
@@ -2357,6 +2396,7 @@ def pull_patterns(
 
             if should_copy:
                 if not dry_run:
+                    dest_file.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(src_file, dest_file)
                 pulled_files.append(rel_path)
 
@@ -2372,6 +2412,7 @@ def pull_patterns(
         "pulled_count": len(pulled_files),
         "pulled_files": pulled_files,
         "skipped_count": len(skipped_up_to_date),
+        "refused_files": refused_files,
         "dry_run": dry_run,
     }
 
@@ -2993,6 +3034,8 @@ def main():
             )
             for p in res["pulled_files"]:
                 print(f"   + {p}")
+            for p in res["refused_files"]:
+                print(f"   ⚠️ Skipped '{p}': a local link, file or folder is in its way.")
 
         elif args.command == "init-repo":
             t_dir = Path(args.dir)

@@ -281,6 +281,135 @@ Prevents infinite LLM recursion loops.
         self.assertEqual(res2["skipped_count"], 1)
         self.assertIn("[[AcmeCorp]]", newer_local.read_text(encoding="utf-8"))
 
+    def _write_note(self, path, body="Body.", updated="2026-05-05"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            f"---\ntitle: {path.stem}\ntype: pattern\nupdated: {updated}\n---\n\n# {path.stem}\n{body}\n",
+            encoding="utf-8",
+        )
+        return path
+
+    def _link(self, link, target):
+        try:
+            link.symlink_to(target, target_is_directory=target.is_dir())
+        except OSError:
+            self.skipTest("symlinks are not available")
+
+    def test_pull_brings_a_note_shared_from_a_subfolder(self):
+        """A note shared from wiki/patterns/<folder>/ reaches a teammate at the same path."""
+        rel = "wiki/patterns/networking/RetryBackoff.md"
+        note = self._write_note(self.mock_vault / rel, "Retry with jitter.")
+        shared = sync_patterns.share_pattern(
+            note, self.mock_shared_repo, vault_root=self.mock_vault
+        )
+        self.assertEqual(shared["destination"], rel)
+
+        teammate = Path(self.test_dir) / "teammate_vault"
+        preview = sync_patterns.pull_patterns(
+            self.mock_shared_repo, vault_root=teammate, dry_run=True
+        )
+        self.assertEqual(preview["pulled_files"], [rel])
+        self.assertFalse((teammate / rel).exists())
+
+        res = sync_patterns.pull_patterns(self.mock_shared_repo, vault_root=teammate)
+        self.assertEqual(res["pulled_files"], [rel])
+        self.assertIn("Retry with jitter.", (teammate / rel).read_text(encoding="utf-8"))
+
+    def test_pull_skips_hidden_subfolders(self):
+        """Notes below .git, .obsidian or .trash are not pulled."""
+        for hidden in (".git", ".obsidian/nested", "networking/.trash"):
+            self._write_note(self.mock_shared_repo / "wiki" / "patterns" / hidden / "Hidden.md")
+
+        res = sync_patterns.pull_patterns(self.mock_shared_repo, vault_root=self.mock_vault)
+        self.assertEqual(res["pulled_files"], [])
+
+    def test_pull_does_not_walk_a_linked_shared_category(self):
+        """A shared `wiki/patterns`, or `wiki`, that is a link does not give its subfolders."""
+        for linked in ("wiki/patterns", "wiki"):
+            with self.subTest(linked=linked):
+                case = Path(self.test_dir) / linked.replace("/", "_")
+                outside, repo, teammate = case / "outside", case / "repo", case / "teammate"
+                self._write_note(outside / "wiki" / "patterns" / "Top.md")
+                self._write_note(outside / "wiki" / "patterns" / "diary" / "deep" / "Diary.md")
+                (repo / linked).parent.mkdir(parents=True)
+                self._link(repo / linked, outside / linked)
+
+                res = sync_patterns.pull_patterns(repo, vault_root=teammate)
+                # A note directly in the category is pulled, as before.
+                self.assertEqual(res["pulled_files"], ["wiki/patterns/Top.md"])
+                self.assertFalse((teammate / "wiki" / "patterns" / "diary").exists())
+
+    def test_pull_does_not_follow_a_linked_subfolder(self):
+        """Pull reads and writes nothing through a linked subfolder or note, on the two sides."""
+        rel = "wiki/patterns/ext/Doc.md"
+        for side in ("shared", "local"):
+            for updated in ("2025-01-01", "2027-01-01", "2026-05-05"):
+                with self.subTest(side=side, outside_updated=updated):
+                    case = Path(self.test_dir) / f"{side}-{updated}"
+                    roots = {"shared": case / "shared", "local": case / "local"}
+                    body = "Same." if updated == "2026-05-05" else "Outside."
+                    outside = self._write_note(case / "outside" / "Doc.md", body, updated)
+                    before = outside.read_text(encoding="utf-8")
+                    normal = roots["local" if side == "shared" else "shared"] / rel
+                    self._write_note(normal, "Same.")
+                    self._write_note(roots["shared"] / "wiki" / "patterns" / "net" / "Ok.md")
+                    link = (roots[side] / rel).parent
+                    link.parent.mkdir(parents=True, exist_ok=True)
+                    self._link(link, outside.parent)
+                    if side == "shared":
+                        self._link(roots[side] / "wiki" / "patterns" / "net" / "Link.md", outside)
+
+                    res = sync_patterns.pull_patterns(roots["shared"], vault_root=roots["local"])
+                    self.assertEqual(res["pulled_files"], ["wiki/patterns/net/Ok.md"])
+                    self.assertEqual(res["skipped_count"], 0)
+                    self.assertEqual(res["refused_files"], [rel] if side == "local" else [])
+                    self.assertEqual(outside.read_text(encoding="utf-8"), before)
+                    self.assertIn("Same.", normal.read_text(encoding="utf-8"))
+
+    def test_pull_continues_when_a_local_name_blocks_a_subfolder_note(self):
+        """A local file named like a shared subfolder, or the reverse, skips only that note."""
+        shared = self.mock_shared_repo / "wiki" / "patterns"
+        for name in ("blocked/deep/A.md", "networking/B.md", "networking/C.md"):
+            self._write_note(shared / name)
+        local = self.mock_vault / "wiki" / "patterns"
+        (local / "blocked").write_text("my file\n", encoding="utf-8")
+        (local / "networking" / "B.md").mkdir(parents=True)
+
+        for dry_run in (True, False):
+            with self.subTest(dry_run=dry_run):
+                res = sync_patterns.pull_patterns(
+                    self.mock_shared_repo, vault_root=self.mock_vault, dry_run=dry_run
+                )
+                self.assertEqual(res["pulled_files"], ["wiki/patterns/networking/C.md"])
+                self.assertEqual(
+                    res["refused_files"],
+                    ["wiki/patterns/blocked/deep/A.md", "wiki/patterns/networking/B.md"],
+                )
+        self.assertEqual((local / "blocked").read_text(encoding="utf-8"), "my file\n")
+
+    def test_pull_still_updates_a_linked_top_level_note(self):
+        """A note directly in wiki/patterns may be a link in the vault, as before."""
+        outside = self._write_note(Path(self.test_dir) / "outside" / "Top.md", updated="2025-01-01")
+        self._link(self.mock_vault / "wiki" / "patterns" / "Top.md", outside)
+        self._write_note(self.mock_shared_repo / "wiki" / "patterns" / "Top.md", "Newer.")
+
+        res = sync_patterns.pull_patterns(self.mock_shared_repo, vault_root=self.mock_vault)
+        self.assertEqual(res["pulled_files"], ["wiki/patterns/Top.md"])
+        self.assertIn("Newer.", outside.read_text(encoding="utf-8"))
+
+    def test_share_all_clean_leaves_out_subfolders(self):
+        """`share --all-clean` publishes only the notes directly in the category folders."""
+        from unittest import mock
+
+        self._write_note(self.mock_vault / "wiki" / "patterns" / "Top.md")
+        self._write_note(self.mock_vault / "wiki" / "patterns" / "private" / "Draft.md")
+        argv = ["sync_patterns.py", "share", "--all-clean", "--vault", str(self.mock_vault)]
+        with mock.patch.object(sys, "argv", [*argv, "--repo-dir", str(self.mock_shared_repo)]):
+            sync_patterns.main()
+
+        shared = self.mock_shared_repo / "wiki" / "patterns"
+        self.assertEqual([p.name for p in shared.rglob("*.md")], ["Top.md"])
+
     def test_private_wiki_entities_and_dynamic_archetype_sanitization(self):
         """Test path-prefixed wiki/entities/, dynamic industry archetypes, workstation paths, and code-span safety."""
         (self.mock_vault / "tables" / "customers.md").write_text(
