@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 from pathlib import Path
 import socket
 import struct
@@ -645,6 +646,37 @@ class TestOoxmlZipSecurity(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(res.returncode, 1)
+
+
+class TestCliStdoutEncoding(unittest.TestCase):
+    """Verifies the CLI survives a stdout that is not UTF-8."""
+
+    def test_cli_scan_completes_with_legacy_stdout_encoding(self):
+        """A raw/ scan must not die on the status glyphs when stdout is cp1252 or cp950."""
+        repo_root = Path(__file__).resolve().parent.parent
+        scripts = (
+            repo_root / "scripts" / "extract_source.py",
+            repo_root / "skills" / "ingest" / "scripts" / "extract_source.py",
+        )
+        for script in scripts:
+            for codepage in ("cp1252", "cp950"):
+                with self.subTest(script=str(script.relative_to(repo_root)), codepage=codepage), \
+                     tempfile.TemporaryDirectory() as tmp_dir:
+                    raw_dir = Path(tmp_dir) / "raw"
+                    raw_dir.mkdir()
+                    for name in ("first", "second"):
+                        (raw_dir / f"{name}.csv").write_text("Service,Owner\nSearch,Ada\n", encoding="utf-8")
+                    # PYTHONIOENCODING wins over PYTHONUTF8, so this reproduces on every CI runner.
+                    res = subprocess.run(
+                        [sys.executable, str(script), "raw", "--vault", tmp_dir],
+                        capture_output=True,
+                        env={**os.environ, "PYTHONIOENCODING": codepage},
+                    )
+                    stderr = res.stderr.decode("utf-8", errors="replace")
+                    self.assertEqual(res.returncode, 0, stderr)
+                    self.assertIn("Total processed/verified: 2 files.", res.stdout.decode("utf-8"))
+                    self.assertTrue((raw_dir / "first.md").exists())
+                    self.assertTrue((raw_dir / "second.md").exists())
 
 
 if __name__ == "__main__":

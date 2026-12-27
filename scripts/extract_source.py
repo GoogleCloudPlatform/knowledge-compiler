@@ -1717,7 +1717,19 @@ def process_target(
     return results
 
 
+def _configure_utf8_stdio() -> None:
+    """Mirror okf.configure_utf8_stdio(); the copy bundled with the ingest skill cannot import okf."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
 def main():
+    _configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Universal Source Extraction Tool with SHA-256 Caching for Antigravity Knowledge Compilers."
     )
