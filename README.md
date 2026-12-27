@@ -11,7 +11,7 @@
 
 <p>
   <a href="https://googlecloudplatform.github.io/knowledge-compiler/"><strong>Live 3D Demo &#8599;</strong></a> &middot;
-  <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/releases"><strong>v1.4.6</strong></a> &middot;
+  <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/releases"><strong>v1.4.7</strong></a> &middot;
   <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/discussions"><strong>Discussions</strong></a> &middot;
   <a href="https://github.com/GoogleCloudPlatform/knowledge-compiler/actions/workflows/ci.yml"><strong>CI</strong></a> &middot;
   <a href="https://github.com/open-knowledge-format/open-knowledge-format"><strong>OKF v0.3 Strict</strong></a> &middot;
@@ -231,7 +231,7 @@ Use **Knowledge Compiler** through slash commands inside your AI coding agent or
 
 ## Reproducible Graph Benchmarks
 
-Run `make eval` (or `vault-eval`) to reproduce our clean-room 4-arm ablation over `examples/starter-vault/` (`36` retrieval queries + `16` duplicate checks + `100`/`500`-node synthetic scale stress, zero API keys required) and optional live `gemini-3.8-flash` end-to-end QA (`--llm-eval`). The offline results below use v1.4.6. The live QA column shows the v1.4.3 run.
+Run `make eval` (or `vault-eval`) to reproduce our clean-room 4-arm ablation over `examples/starter-vault/` (`36` retrieval queries + `16` duplicate checks + `100`/`500`-node synthetic scale stress, zero API keys required) and optional live `gemini-3.8-flash` end-to-end QA (`--llm-eval`). The offline results below use v1.4.6+. The live QA column shows the v1.4.3 run.
 
 <!-- mdformat off -->
 | Arm | Recall@1 | MRR | Multi-Hop@5 | Deprecation Win | Epistemic Discovery | Fact Cov@3 | Live `gemini-3.8-flash` Fact Recall |
@@ -309,16 +309,21 @@ See [`deploy/cloudrun-mcp/README.md`](deploy/cloudrun-mcp/README.md) and [`deplo
 
 ## Release History
 
-### **v1.4.6** (`Latest`)
+### **v1.4.7** (`Latest`)
+- **Mixed-Identifier CJK Tokenization & Subdirectory-Scoped 1-Hop Graph Expansion (`scripts/vault_query.py`)**: Fixes `#43` and `#46` (contributed by `@Hughhhhcoder`) by emitting adjacent 2-character CJK/Kana/Hangul bigrams inside mixed-script identifiers (`AI模型`, `GCP東京1`, `推理v2`, `AI모델`) without 2× CamelCase wrapper double-counting, and by forwarding `subdirs` into `_expand_hits_with_graph()` so 1-hop expansion, degree weights, and epistemic alerts stay strictly inside requested subdirectories (excluding sibling-prefix folders such as `wiki/concepts_archive/`).
+- **Graph Path Resolution, Multiline Inline-Code Protection & Subfolder Pattern Sync (`scripts/vault_graph.py`, `scripts/vault_correct.py`, `scripts/sync_patterns.py`)**: Fixes `#48` and `#51` (`@Hughhhhcoder`) so relative Markdown links resolve strictly by vault path rather than falling back to unrelated basename matches in other folders and `vault-correct` reuses `vault_lint._mask_inline_code_spans()` to preserve inline code spans across soft line breaks; fixes `#50` (`@ZainnQureshii`) so `vault-sync-patterns pull` recursively pulls shared patterns stored in subfolders while skipping hidden directories, symlinks, and colliding local paths (`refused_files`).
+- **Stdlib XLSX Blank-Cell Alignment, Abstention-Only Eval, Benchmark Docs & Security Maintenance (`scripts/extract_source.py`, `scripts/vault_eval.py`, `scripts/vault_graph.py`, `docs/benchmarks.md`, `deploy/cloudrun-mcp/requirements-worker.txt`, `pyproject.toml`)**: Fixes `#53` (`@ChinmayShringi`) so the zero-dependency XLSX extractor pads omitted blank cells up to each cell's column reference (capped at 100 columns); fixes `#49` (`@Hughhhhcoder`) so `vault_eval.py` reports `null` ranking metrics instead of crashing on abstention-only suites; resolves `#52` (`@DaveTseng2019`) via `#54` (`@Hughhhhcoder`) refreshing documented Layer A starter-vault retrieval scores and adding a 90% hybrid Recall@1 regression floor; raises `LocalThreadingHTTPServer.request_queue_size` to `64` (`#44`) to avoid BSD/macOS listen-queue resets; and bumps `pypdf>=7.2.0,<8.0.0` (`#45`, resolving `CVE-2026-150312` / `GHSA-vxwm-8m4v-3m2w`).
+
+<details>
+<summary><strong>Previous Releases (v1.4.6 &ndash; v1.0.0)</strong></summary>
+
+### **v1.4.6**
 - **Reserved OKF `index.md` & `log.md` Guard Across Pattern Sync & Sibling Modules (`scripts/okf.py`, `scripts/sync_patterns.py`, `scripts/federation_provider.py`, `scripts/sanitize_check.py`, `scripts/vault_correct.py`, `scripts/vault_query.py`, `scripts/vault_lint.py`, `deploy/cloudrun-mcp/storage_backend.py`)**: Resolves `#39` (reported by `@Almusweb`) and builds on `#40` (contributed by `@inchang-ing`) by centralizing `okf.RESERVED_BUNDLE_FILENAMES` and `okf.is_reserved_bundle_file()` across every pattern transfer, audit, entity discovery, federation, sanitization, and lint/query/correction walk so reserved OKF v0.3 §3.1 metadata files (`index.md`, `log.md`) at root or nested sub-index paths are never flagged, overwritten, or transferred as shareable patterns.
 - **OKF v0.3 `sanitize-check` & `starter-vault` Sharing Parity (`scripts/sanitize_check.py`, `scripts/sync_patterns.py`)**: Updates `sanitize_check.py` to accept OKF v0.3 `generated: { by, at }` provenance alongside legacy `created`/`updated` timestamps (`0` violations on `examples/starter-vault`), expands `PUBLIC_TECH_ENTITIES` for standard GCP services shipped in `examples/starter-vault/wiki/entities/`, and allowlists explicit synthetic placeholder IAM domains (`my-project.iam`, `example-project.iam`, `your-project.iam`, `project-id.iam`) so all 11 starter-vault concepts and patterns share cleanly.
 - **Windows & macOS Production Fixes + Full 3-OS CI Matrix (`scripts/vault_graph.py`, `scripts/analyze_trace.py`, `scripts/install_plugin.py`, `scripts/okf.py`, `.github/workflows/ci.yml`)**:
   - **Windows**: Configures UTF-8 stdout/stderr (`okf.configure_utf8_stdio()`) across CLI entrypoints to prevent `cp1252` `UnicodeEncodeError` when stdout is redirected without `PYTHONUTF8=1`, fixes Windows 8.3 short-path NTFS junction resolution in `install_plugin.py`, guards `Path.home()` when `USERPROFILE` is unset, and skips `*.egg-info` build artifacts in compliance scans.
   - **macOS**: Eliminates 5–15s blocking `socket.getfqdn()` mDNS stalls on every local WebGL Graph HTTP request and server bind (`LocalThreadingHTTPServer` + loopback fast-path with `socket.gethostname()`), sends `Content-Length` + `Connection: close` on pre-body `POST` rejections to prevent BSD TCP `RST` (`Errno 54`), and allows macOS OS-level root symlinks (`/var`, `/tmp`, `/etc` -> `/private/*`) in `analyze_trace._resolve_proposal_dir()` while continuing to reject all user/workspace symlinks.
   - **CI**: Expands `.github/workflows/ci.yml` to run the full Compliance Gate, Skill Baseline Gate, and hermetic unit test suite on `ubuntu-latest`, `macos-latest`, and `windows-latest` on every PR and push.
-
-<details>
-<summary><strong>Previous Releases (v1.4.5 &ndash; v1.0.0)</strong></summary>
 
 ### **v1.4.5**
 - **Universal Multi-Agent Packaging & Cross-Agent Installer (`gemini-extension.json`, `scripts/install_plugin.py`, `skills/*/SKILL.md`)**: Fixes `kc-install-plugin` to target `~/.gemini/config/plugins/knowledge-compiler` (replacing the stale `~/.agent/plugins` path), ships native `gemini-extension.json` alongside root `plugin.json` and open `skills/` (`agentskills.io`), adds cross-agent script-resolution guidance to exported `SKILL.md` workflows, and upgrades `kc-install-plugin` (`--agents auto|all|none|<list>`) to auto-detect and symlink portable skills across Antigravity, Gemini CLI, Claude Code (`~/.claude/skills/`), Cursor, GitHub Copilot, OpenAI Codex, OpenCode (`~/.agents/skills/`), Hermes Agent (`~/.hermes/skills/`), and OpenClaw (`~/.openclaw/skills/`) with Windows NTFS junction / copy fallback and live/dangling symlink & junction non-clobber protection.

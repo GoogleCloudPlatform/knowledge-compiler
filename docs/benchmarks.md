@@ -54,7 +54,7 @@ The versioned clean-room fixture (`schema_version: "1.0"`) evaluates **36 retrie
 
 ## Layer A — Deterministic 4-Arm Retrieval & Epistemic Ablation
 
-The retrieval scores and token counts in this table use v1.4.6, which excludes reserved `index.md` and `log.md` files from concept search. The latency measurements and live QA results on this page are from the v1.4.3 run.
+The retrieval scores and token counts in this table use v1.4.6+, which excludes reserved `index.md` and `log.md` files from concept search. The latency measurements and live QA results on this page are from the v1.4.3 run.
 
 **Vault Health (`examples/starter-vault/`):** `21` wiki notes, `32` graph nodes, `295` edges (`58` typed epistemic edges, `19.7%`), OKF v0.3 strict conformance **PASS** (`0` errors, `0` broken links, `0` orphans). Root `index.md` is `~1,803` tokens vs. `~37,379` full wiki tokens (**95.2%** progressive index token reduction).
 
