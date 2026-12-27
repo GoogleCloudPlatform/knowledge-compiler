@@ -231,7 +231,7 @@ Use **Knowledge Compiler** through slash commands inside your AI coding agent or
 
 ## Reproducible Graph Benchmarks
 
-Run `make eval` (or `vault-eval`) to reproduce our clean-room 4-arm ablation over `examples/starter-vault/` (`36` retrieval queries + `16` duplicate checks + `100`/`500`-node synthetic scale stress, zero API keys required) and optional live `gemini-3.8-flash` end-to-end QA (`--llm-eval`):
+Run `make eval` (or `vault-eval`) to reproduce our clean-room 4-arm ablation over `examples/starter-vault/` (`36` retrieval queries + `16` duplicate checks + `100`/`500`-node synthetic scale stress, zero API keys required) and optional live `gemini-3.8-flash` end-to-end QA (`--llm-eval`). The offline results below use v1.4.6. The live QA column shows the v1.4.3 run.
 
 <!-- mdformat off -->
 | Arm | Recall@1 | MRR | Multi-Hop@5 | Deprecation Win | Epistemic Discovery | Fact Cov@3 | Live `gemini-3.8-flash` Fact Recall |
@@ -239,8 +239,8 @@ Run `make eval` (or `vault-eval`) to reproduce our clean-room 4-arm ablation ove
 | `closed_book` *(no vault)* | — | — | — | — | — | — | 0.0% |
 | `raw-only-bm25` (`raw/`) | — | — | — | — | — | 75.3% | 54.3% |
 | `flat-markdown-bm25` (`wiki/`) | 61.3% | 0.780 | 70.0% | 60.0% | 0.0% | 95.2% | — |
-| `kc-bm25` (`vault-query`) | 90.3% | 0.944 | 100.0% | 93.3% | 0.0% | 96.8% | **82.8%** (`100%` valid cites) |
-| `kc-graph-hybrid` (`--expand-hops 1`) | **96.8%** | **0.984** | **100.0%** | **100.0%** | **100.0%** | **96.8%** | **82.8%** (`100%` valid cites) |
+| `kc-bm25` (`vault-query`) | **93.5%** | **0.960** | 90.0% | 93.3% | 0.0% | 96.8% | **82.8%** (`100%` valid cites) |
+| `kc-graph-hybrid` (`--expand-hops 1`) | 90.3% | 0.952 | **100.0%** | **100.0%** | **100.0%** | **96.8%** | **82.8%** (`100%` valid cites) |
 <!-- mdformat on -->
 
 - **Duplicate Guard (`--check-duplicate`):** `100.0%` Precision, `100.0%` Recall, `100.0%` F1 (`16` cases).

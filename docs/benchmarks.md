@@ -54,15 +54,17 @@ The versioned clean-room fixture (`schema_version: "1.0"`) evaluates **36 retrie
 
 ## Layer A — Deterministic 4-Arm Retrieval & Epistemic Ablation
 
+The retrieval scores and token counts in this table use v1.4.6, which excludes reserved `index.md` and `log.md` files from concept search. The latency measurements and live QA results on this page are from the v1.4.3 run.
+
 **Vault Health (`examples/starter-vault/`):** `21` wiki notes, `32` graph nodes, `295` edges (`58` typed epistemic edges, `19.7%`), OKF v0.3 strict conformance **PASS** (`0` errors, `0` broken links, `0` orphans). Root `index.md` is `~1,803` tokens vs. `~37,379` full wiki tokens (**95.2%** progressive index token reduction).
 
 <!-- mdformat off -->
-| Arm | Corpus | Recall@1 | Recall@5 | MRR | NDCG@5 | Multi-Hop@5 | Deprecation Win | Epistemic Edge Discovery | Fact Cov@3 | OOS Abstain (Lexical) | Top-3 Tokens | p95 (ms) |
+| Arm | Corpus | Recall@1 | Recall@5 | MRR | NDCG@5 | Multi-Hop@5 | Deprecation Win | Epistemic Edge Discovery | Fact Cov@3 | OOS Abstain (Lexical) | Top-3 Tokens | p95 (ms, v1.4.3) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `raw-only-bm25` | `raw/` | — | — | — | — | — | — | — | 75.3% | 100.0% | 4,016 | 8.7 |
 | `flat-markdown-bm25` | `wiki/` | 61.3% | 100.0% | 0.780 | 0.782 | 70.0% | 60.0% | 0.0% | 95.2% | 20.0% | 5,166 | 71.4 |
-| `kc-bm25` (`expand_hops=0`) | `wiki/` | 90.3% | 100.0% | 0.944 | 0.929 | 100.0% | 93.3% | 0.0% | 96.8% | 20.0% | 5,152 | 83.7 |
-| `kc-graph-hybrid` (`--expand-hops 1`) | `wiki/` | **96.8%** | **100.0%** | **0.984** | **0.966** | **100.0%** | **100.0%** | **100.0%** | **96.8%** | 20.0% | 5,273 | 102.9 |
+| `kc-bm25` (`expand_hops=0`) | `wiki/` | **93.5%** | 100.0% | **0.960** | 0.926 | 90.0% | 93.3% | 0.0% | 96.8% | 20.0% | 5,204 | 83.7 |
+| `kc-graph-hybrid` (`--expand-hops 1`) | `wiki/` | 90.3% | **100.0%** | 0.952 | **0.949** | **100.0%** | **100.0%** | **100.0%** | **96.8%** | 20.0% | 5,278 | 102.9 |
 <!-- mdformat on -->
 
 *Wiki-path IR columns (`Recall@k`, `MRR`, `NDCG@5`, `Multi-Hop@5`, `Deprecation Win`, `Epistemic Edge Discovery`) are marked `—` for `raw-only-bm25` because `raw/` holds the 2 uncompiled source files rather than `wiki/` notes; `Fact Cov@3` and Layer B QA below provide path-agnostic apples-to-apples comparisons across all arms.*
@@ -70,8 +72,8 @@ The versioned clean-room fixture (`schema_version: "1.0"`) evaluates **36 retrie
 ### Key Layer A Findings
 
 1. **Compilation Lift (`raw/` vs. `wiki/`):** Required-fact coverage in top-3 context rises from **75.3% to 96.8% (+21.5 pp)** because compiling raw working notes into structured OKF concepts, patterns, and `Attested Computation` checks captures operational SQL, IAM permissions (`bigquery.jobs.listAll`), org policy constraints (`iam.managed.disableServiceAccountKeyCreation`), and launch gates not spelled out in the raw briefs.
-2. **OKF Metadata & Lifecycle Lift (`flat-markdown-bm25` vs. `kc-bm25`):** Adding OKF frontmatter field weighting (`title 3.0x`, `aliases 2.5x`, `tags 2.0x`, `headings 1.5x`, `concept/pattern 1.2x`) and lifecycle demotion (`deprecated 0.4x`) raises **Recall@1 from 61.3% to 90.3% (+29.0 pp)**, **MRR from 0.780 to 0.944 (+0.164)**, **Multi-Hop@5 from 70.0% to 100.0% (+30.0 pp)**, and **Deprecation Win Rate from 60.0% to 93.3% (+33.3 pp)**.
-3. **1-Hop Typed Epistemic Graph Lift (`kc-bm25` vs. `kc-graph-hybrid`):** Opt-in `--expand-hops 1` traversal over `SUPERSEDES`, `CONTRADICTS`, `CORROBORATES`, `EXTENDS`, and `COMPLEMENTS` edges lifts **Recall@1 to 96.8%**, **MRR to 0.984**, **Deprecation Win Rate to 100.0%** (zero deprecated traps outrank their replacement), and **Epistemic Edge Discovery from 0.0% to 100.0%** with ~19 ms p95 overhead.
+2. **OKF metadata and lifecycle weighting.** `kc-bm25` weights titles (3×), aliases (2.5×), tags (2×) and headings (1.5×), boosts concepts and patterns (1.2×), and demotes deprecated notes (0.4×). Its first result matches an expected note for **29 of 31** in-scope queries (93.5%), up from 19 of 31 (61.3%) with `flat-markdown-bm25`. MRR rises from 0.780 to 0.960 and the deprecation win rate rises from 60.0% to 93.3%.
+3. **One-hop graph expansion.** `--expand-hops 1` follows links such as `SUPERSEDES`, `CONTRADICTS` and `CORROBORATES`. The top five results include both required notes for **10 of 10** multi-hop queries, up from 9 of 10. Deprecation win rate and epistemic edge discovery both reach 100%. On this suite, Recall@1 falls to **28 of 31** (90.3%) and MRR falls to 0.952.
 4. **Honest Lexical Limitation (`OOS Abstain = 20.0%`):** Pure lexical BM25 on `wiki/` still returns non-zero scores for 4 of 5 out-of-scope queries when generic technical words collide (`clustering`, `mTLS`, `logical`, `region`). Layer B below verifies how grounded LLM reasoning resolves this to **100.0% abstention**.
 
 ### Duplicate Detection (`vault-query --check-duplicate`)
@@ -86,7 +88,7 @@ The versioned clean-room fixture (`schema_version: "1.0"`) evaluates **36 retrie
 
 ## Layer B — Live LLM End-to-End QA Ablation (`gemini-3.8-flash`)
 
-Evaluated live across all **36 retrieval queries × 4 arms (`144` calls)** on Vertex AI (`gemini-3.8-flash`, `location="global"`, `temperature=0`, deterministic required-fact / stale-claim / path-citation / abstention scoring):
+The v1.4.3 run evaluated all **36 retrieval queries × 4 arms (`144` calls)** on Vertex AI (`gemini-3.8-flash`, `location="global"`, `temperature=0`, deterministic required-fact / stale-claim / path-citation / abstention scoring).
 
 <!-- mdformat off -->
 | Arm | Required Fact Recall | Stale Claim Avoidance | Valid Citation Rate | Hallucinated Path Rate | OOS Abstention | Avg Prompt Tokens | p95 Latency (ms) |
@@ -101,7 +103,7 @@ Evaluated live across all **36 retrieval queries × 4 arms (`144` calls)** on Ve
 
 1. **+28.5 pp End-to-End Fact Recall over Uncompiled Raw Notes:** Compiled OKF notes (`kc_bm25` and `kc_graph_hybrid`) achieve **82.8% Required Fact Recall** vs. **54.3%** on raw source documents and **0.0%** closed-book, while raising valid vault-path citations from **93.5% to 100.0%** with **0.0% hallucinated paths**.
 2. **100.0% End-to-End Out-of-Scope Abstention:** Even when lexical BM25 surfaced notes on incidental keyword overlap (`clustering`, `mTLS`, `logical`), `gemini-3.8-flash` grounded on the structured OKF context abstained cleanly on **5/5 (100.0%)** out-of-scope questions.
-3. **Top-3 Parity Between `kc_bm25` and `kc_graph_hybrid` on a 21-Note Vault:** Both compiled arms tie at **82.8% Fact Recall** when the LLM sees Top-3 full notes because both already achieve `96.8%` Top-3 fact coverage on this compact 21-note corpus. `kc_graph_hybrid` differentiates itself on **Rank-1 precision (`96.8%` vs. `90.3%`)**, **100% Deprecation Win Rate**, **100% explicit Epistemic Edge Discovery**, and lower p95 end-to-end latency (**9.99s vs. 12.32s**) when `=== EPISTEMIC GRAPH ALERTS ===` are provided directly in context.
+3. **Top-3 parity on the starter vault.** In the v1.4.3 run, both compiled arms achieved **82.8% Fact Recall** with the top three notes in context. Their top-three fact coverage was 96.8%. The p95 end-to-end latency was 9.99s for `kc_graph_hybrid` and 12.32s for `kc_bm25`.
 
 ---
 

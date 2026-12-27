@@ -246,6 +246,7 @@ class TestVaultEvalAndGraphExpansion(unittest.TestCase):
         self.assertEqual(bm25_arm["epistemic_edge_discovery_rate"], 0.0)
         self.assertGreaterEqual(hybrid_arm["epistemic_edge_discovery_rate"], 0.90)
         self.assertGreaterEqual(hybrid_arm["deprecation_win_rate"], 0.99)
+        self.assertGreaterEqual(hybrid_arm["recall_at_1"], 0.90)
         self.assertGreaterEqual(hybrid_arm["mrr"], 0.94)
         self.assertGreaterEqual(hybrid_arm["multi_hop_full_evidence_at_5"], 0.90)
 
