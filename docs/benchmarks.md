@@ -54,17 +54,17 @@ The versioned clean-room fixture (`schema_version: "1.0"`) evaluates **36 retrie
 
 ## Layer A — Deterministic 4-Arm Retrieval & Epistemic Ablation
 
-The retrieval scores and token counts in this table use v1.4.6+, which excludes reserved `index.md` and `log.md` files from concept search. The latency measurements and live QA results on this page are from the v1.4.3 run.
+All offline retrieval, latency, synthetic scale, and live `gemini-3.8-flash` QA numbers on this page are measured on **`v1.4.7`** (which excludes reserved `index.md` and `log.md` files from concept search).
 
 **Vault Health (`examples/starter-vault/`):** `21` wiki notes, `32` graph nodes, `295` edges (`58` typed epistemic edges, `19.7%`), OKF v0.3 strict conformance **PASS** (`0` errors, `0` broken links, `0` orphans). Root `index.md` is `~1,803` tokens vs. `~37,379` full wiki tokens (**95.2%** progressive index token reduction).
 
 <!-- mdformat off -->
-| Arm | Corpus | Recall@1 | Recall@5 | MRR | NDCG@5 | Multi-Hop@5 | Deprecation Win | Epistemic Edge Discovery | Fact Cov@3 | OOS Abstain (Lexical) | Top-3 Tokens | p95 (ms, v1.4.3) |
+| Arm | Corpus | Recall@1 | Recall@5 | MRR | NDCG@5 | Multi-Hop@5 | Deprecation Win | Epistemic Edge Discovery | Fact Cov@3 | OOS Abstain (Lexical) | Top-3 Tokens | p95 (ms) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `raw-only-bm25` | `raw/` | — | — | — | — | — | — | — | 75.3% | 100.0% | 4,016 | 8.7 |
-| `flat-markdown-bm25` | `wiki/` | 61.3% | 100.0% | 0.780 | 0.782 | 70.0% | 60.0% | 0.0% | 95.2% | 20.0% | 5,166 | 71.4 |
-| `kc-bm25` (`expand_hops=0`) | `wiki/` | **93.5%** | 100.0% | **0.960** | 0.926 | 90.0% | 93.3% | 0.0% | 96.8% | 20.0% | 5,204 | 83.7 |
-| `kc-graph-hybrid` (`--expand-hops 1`) | `wiki/` | 90.3% | **100.0%** | 0.952 | **0.949** | **100.0%** | **100.0%** | **100.0%** | **96.8%** | 20.0% | 5,278 | 102.9 |
+| `raw-only-bm25` | `raw/` | — | — | — | — | — | — | — | 75.3% | 100.0% | 4,016 | 7.9 |
+| `flat-markdown-bm25` | `wiki/` | 61.3% | 100.0% | 0.780 | 0.782 | 70.0% | 60.0% | 0.0% | 95.2% | 20.0% | 5,166 | 70.3 |
+| `kc-bm25` (`expand_hops=0`) | `wiki/` | **93.5%** | 100.0% | **0.960** | 0.926 | 90.0% | 93.3% | 0.0% | 96.8% | 20.0% | 5,204 | 77.4 |
+| `kc-graph-hybrid` (`--expand-hops 1`) | `wiki/` | 90.3% | **100.0%** | 0.952 | **0.949** | **100.0%** | **100.0%** | **100.0%** | **96.8%** | 20.0% | 5,278 | 93.7 |
 <!-- mdformat on -->
 
 *Wiki-path IR columns (`Recall@k`, `MRR`, `NDCG@5`, `Multi-Hop@5`, `Deprecation Win`, `Epistemic Edge Discovery`) are marked `—` for `raw-only-bm25` because `raw/` holds the 2 uncompiled source files rather than `wiki/` notes; `Fact Cov@3` and Layer B QA below provide path-agnostic apples-to-apples comparisons across all arms.*
@@ -88,34 +88,34 @@ The retrieval scores and token counts in this table use v1.4.6+, which excludes 
 
 ## Layer B — Live LLM End-to-End QA Ablation (`gemini-3.8-flash`)
 
-The v1.4.3 run evaluated all **36 retrieval queries × 4 arms (`144` calls)** on Vertex AI (`gemini-3.8-flash`, `location="global"`, `temperature=0`, deterministic required-fact / stale-claim / path-citation / abstention scoring).
+The **`v1.4.7`** run evaluated all **36 retrieval queries × 4 arms (`144` calls, `0` errors)** on Vertex AI (`gemini-3.8-flash`, `location="global"`, `temperature=0`, deterministic required-fact / stale-claim / path-citation / abstention scoring).
 
 <!-- mdformat off -->
 | Arm | Required Fact Recall | Stale Claim Avoidance | Valid Citation Rate | Hallucinated Path Rate | OOS Abstention | Avg Prompt Tokens | p95 Latency (ms) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `closed_book` | 0.0% | 100.0% | 0.0% | 0.0% | 100.0% | 129 | 3,484 |
-| `raw_only` | 54.3% | 100.0% | 93.5% | 0.0% | 100.0% | 3,214 | 7,965 |
-| `kc_bm25` | **82.8%** | **100.0%** | **100.0%** | **0.0%** | **100.0%** | 4,865 | 12,316 |
-| `kc_graph_hybrid` | **82.8%** | **100.0%** | **100.0%** | **0.0%** | **100.0%** | 4,985 | **9,994** |
+| `closed_book` | 0.0% | 100.0% | 0.0% | 0.0% | 100.0% | 129 | 3,173 |
+| `raw_only` | 54.3% | 100.0% | 90.3% | 0.0% | 100.0% | 3,214 | 11,421 |
+| `kc_bm25` | 79.6% | **100.0%** | **100.0%** | **0.0%** | **100.0%** | 5,077 | **10,591** |
+| `kc_graph_hybrid` | **82.8%** | **100.0%** | **100.0%** | **0.0%** | **100.0%** | 5,146 | 14,013 |
 <!-- mdformat on -->
 
 ### Key Layer B Findings
 
-1. **+28.5 pp End-to-End Fact Recall over Uncompiled Raw Notes:** Compiled OKF notes (`kc_bm25` and `kc_graph_hybrid`) achieve **82.8% Required Fact Recall** vs. **54.3%** on raw source documents and **0.0%** closed-book, while raising valid vault-path citations from **93.5% to 100.0%** with **0.0% hallucinated paths**.
+1. **+28.5 pp End-to-End Fact Recall over Uncompiled Raw Notes:** Compiled OKF notes with 1-hop graph expansion (`kc_graph_hybrid`) achieve **82.8% Required Fact Recall** vs. **79.6%** for `kc_bm25`, **54.3%** on raw source documents, and **0.0%** closed-book, while raising valid vault-path citations from **90.3% to 100.0%** with **0.0% hallucinated paths**.
 2. **100.0% End-to-End Out-of-Scope Abstention:** Even when lexical BM25 surfaced notes on incidental keyword overlap (`clustering`, `mTLS`, `logical`), `gemini-3.8-flash` grounded on the structured OKF context abstained cleanly on **5/5 (100.0%)** out-of-scope questions.
-3. **Top-3 parity on the starter vault.** In the v1.4.3 run, both compiled arms achieved **82.8% Fact Recall** with the top three notes in context. Their top-three fact coverage was 96.8%. The p95 end-to-end latency was 9.99s for `kc_graph_hybrid` and 12.32s for `kc_bm25`.
+3. **Graph expansion lifts end-to-end LLM recall (`+3.2 pp`).** On `v1.4.7`, forwarding 1-hop epistemic alerts and multi-hop neighbor notes lifts live `gemini-3.8-flash` Fact Recall from **79.6%** (`kc_bm25`) to **82.8%** (`kc_graph_hybrid`) with faster median latency (`5,919 ms` p50 vs. `6,603 ms` for `kc_bm25`).
 
 ---
 
 ## Synthetic Scale Latency & Conformance Stress
 
-Generated deterministically (`--scale-nodes 100,500`, `seed=42`) in an isolated temporary directory with strict OKF v0.3 frontmatter, relative Markdown links, `x-kc-*` epistemic edges, and deprecated/superseded pairs (measured on an idle Linux workstation, zero external indexes or databases):
+Generated deterministically (`--scale-nodes 100,500`, `seed=42`) in an isolated temporary directory with strict OKF v0.3 frontmatter, relative Markdown links, `x-kc-*` epistemic edges, and deprecated/superseded pairs (measured on `v1.4.7` on an idle Linux workstation, zero external indexes or databases):
 
 <!-- mdformat off -->
 | Wiki Notes | Graph Nodes | Graph Edges | OKF v0.3 Strict | Lint (ms) | Graph Build (ms) | BM25 p95 (ms) | Hybrid Warm p95 (ms) | Top-3 Token Reduction |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| 100 | 107 | 520 | **PASS** (0 err) | 294.3 | 908.8 | 123.1 | 122.9 | **97.0%** |
-| 500 | 507 | 2,580 | **PASS** (0 err) | 1,548.5 | 4,597.7 | 585.9 | 610.3 | **99.4%** |
+| 100 | 107 | 520 | **PASS** (0 err) | 283.0 | 913.0 | 112.6 | 111.5 | **97.0%** |
+| 500 | 507 | 2,580 | **PASS** (0 err) | 1,412.2 | 4,559.8 | 545.0 | 539.4 | **99.4%** |
 <!-- mdformat on -->
 
 ---
