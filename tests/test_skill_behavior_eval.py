@@ -19,7 +19,9 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -415,6 +417,44 @@ class TestSkillBehaviorEvalSuite(unittest.TestCase):
             errs = "\n".join(report["skill_results"][0]["errors"])
             self.assertIn("read-only", errs)
             self.assertIn("by: human:", errs)
+
+    def test_cli_check_decodes_utf8_output_under_legacy_locale(self) -> None:
+        """Checks run with PYTHONUTF8=1, so their output is UTF-8 whatever the parent's locale is."""
+        probe = textwrap.dedent(
+            """\
+            import os
+            from pathlib import Path
+            import sys
+
+            sys.path.insert(0, sys.argv[1])
+            import skill_behavior_eval
+
+            glyphs = "\\u2713 \\u6a21\\u578b"
+            _, errors = skill_behavior_eval._run_single_cli_check(
+                0,
+                {
+                    "cmd": ["{python}", "-c", f"print({glyphs!a})"],
+                    "expect_exit": 0,
+                    "expect_stdout_contains": [glyphs],
+                },
+                repo_root=Path(sys.argv[2]),
+                work_dir=Path(sys.argv[2]),
+                env={**os.environ, "PYTHONUTF8": "1"},
+            )
+            sys.exit(ascii(errors) if errors else 0)
+            """
+        )
+        with tempfile.TemporaryDirectory(prefix="kc_skill_locale_") as tmp:
+            # -X utf8=0 undoes PYTHONUTF8=1 from CI; LC_ALL=C gives POSIX runners a non-UTF-8 locale.
+            proc = subprocess.run(
+                [sys.executable, "-X", "utf8=0", "-c", probe, str(SCRIPTS_DIR), tmp],
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                env={**os.environ, "LC_ALL": "C", "PYTHONCOERCECLOCALE": "0"},
+                check=False,
+            )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_agent_cmd_noop_true_fails_post_checks(self) -> None:
         suite_path = REPO_ROOT / "benchmarks" / "skill_behavior_eval.json"

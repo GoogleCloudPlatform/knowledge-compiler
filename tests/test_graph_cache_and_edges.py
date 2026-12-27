@@ -1385,7 +1385,7 @@ async function flushMicrotasks() {{
         proc = subprocess.run(
             [str(node_bin), str(harness_path)],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             timeout=30,
             check=False,
         )
@@ -1716,7 +1716,7 @@ vm.runInContext(appScript, vmCtx);
         proc = subprocess.run(
             [str(node_bin), str(harness_path)],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             timeout=30,
             check=False,
         )
@@ -2094,7 +2094,7 @@ vm.runInContext(appScript, vmCtx);
         proc = subprocess.run(
             [str(node_bin), str(harness_path)],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             timeout=30,
             check=False,
         )
@@ -2572,7 +2572,7 @@ vm.runInContext(appScript, vmCtx);
         proc = subprocess.run(
             [str(node_bin), str(harness_path)],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             timeout=30,
             check=False,
         )

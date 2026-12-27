@@ -826,7 +826,7 @@ Prevents infinite LLM recursion loops.
                 str(shared),
             ],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             check=False,
         )
         self.assertEqual(r_share.returncode, 0, r_share.stdout + r_share.stderr)
@@ -839,7 +839,7 @@ Prevents infinite LLM recursion loops.
         r_lint_shared = subprocess.run(
             [sys.executable, str(scripts_dir / "vault_lint.py"), str(shared), "--strict"],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             check=False,
         )
         self.assertEqual(r_lint_shared.returncode, 0, r_lint_shared.stdout + r_lint_shared.stderr)
@@ -876,7 +876,7 @@ Prevents infinite LLM recursion loops.
                 "--no-git-pull",
             ],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             check=False,
         )
         self.assertEqual(r_pull.returncode, 0, r_pull.stdout + r_pull.stderr)
@@ -890,7 +890,7 @@ Prevents infinite LLM recursion loops.
         r_lint_pull = subprocess.run(
             [sys.executable, str(scripts_dir / "vault_lint.py"), str(personal_pull), "--strict"],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             check=False,
         )
         self.assertEqual(r_lint_pull.returncode, 0, r_lint_pull.stdout + r_lint_pull.stderr)
@@ -1057,7 +1057,7 @@ Prevents infinite LLM recursion loops.
                     "--no-git-pull",
                 ],
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
                 check=False,
             )
             self.assertEqual(r_pull.returncode, 0, r_pull.stdout + r_pull.stderr)
@@ -1088,7 +1088,7 @@ Prevents infinite LLM recursion loops.
                         str(shared),
                     ],
                     capture_output=True,
-                    text=True,
+                    encoding="utf-8",
                     check=False,
                 )
                 self.assertEqual(r_share.returncode, 1, r_share.stdout + r_share.stderr)
@@ -1132,7 +1132,7 @@ Prevents infinite LLM recursion loops.
             [sys.executable, "-c", m_py.group(1)],
             cwd=str(self.mock_shared_repo),
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             check=False,
         )
         self.assertEqual(r_wf.returncode, 0, r_wf.stdout + r_wf.stderr)
