@@ -51,14 +51,15 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 try:
     import okf  # type: ignore[import-not-found]
+    from vault_lint import _mask_inline_code_spans
 except ImportError:  # pragma: no cover
     from . import okf  # type: ignore[import-not-found]
+    from .vault_lint import _mask_inline_code_spans
 
 _FRONTMATTER_RE = re.compile(
     r"\A---[ \t]*(\r?\n)(?:([\s\S]*?)\r?\n)?---[ \t]*(\r?\n|\Z)([\s\S]*)\Z"
 )
 _HTML_COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
-_INLINE_CODE_RE = re.compile(r"(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)")
 _LINKS_AND_URLS_RE = re.compile(
     r"\[\[[^\]\n]+\]\]|(?<=\])\([^)\n]+\)|https?://[^\s<>\[\]()\"']+"
 )
@@ -760,7 +761,7 @@ def _mask_body_protected_spans(
         local_warnings.extend(fence_warnings)
     if warnings_out is not None and local_warnings:
         warnings_out.extend(local_warnings)
-    masked = _INLINE_CODE_RE.sub(_mask_match, masked)
+    masked = _mask_inline_code_spans(masked, _encode_token)
     masked = _mask_indented_code_blocks(
         masked, _encode_token, fence_placeholders=fence_placeholders
     )

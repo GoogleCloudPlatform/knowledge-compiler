@@ -120,6 +120,28 @@ class TestVaultCorrectSuite(unittest.TestCase):
         self.assertIn("[[Acme Database Fleet]]", new_text)
         self.assertIn("Do not replace $30,000/mo in code blocks.", new_text)
 
+    def test_correction_preserves_inline_code_across_soft_line_breaks(self):
+        from scripts.vault_correct import _replace_stale_in_authoritative_body
+
+        for newline in ("\n", "\r\n"):
+            with self.subTest(newline=newline):
+                code = f"Run ``echo `value`{newline}old limit``."
+                text = f"{code}{newline}Use old limit."
+                self.assertEqual(
+                    replace_restatements_with_link(text, ["old limit"], "Limits"),
+                    (f"{code}{newline}Use [[Limits]].", 1),
+                )
+                self.assertEqual(
+                    _replace_stale_in_authoritative_body(text, "old limit", "new limit"),
+                    (f"{code}{newline}Use new limit.", 1),
+                )
+
+    def test_backticks_in_separate_paragraphs_do_not_hide_prose(self):
+        text = "An unmatched ` here.\n\nUse old limit.\n\nAnother ` here."
+        updated, count = replace_restatements_with_link(text, ["old limit"], "Limits")
+        self.assertEqual(count, 1)
+        self.assertEqual(updated, text.replace("old limit", "[[Limits]]"))
+
     def test_full_correction_sweep_execution(self):
         # Setup 3 notes:
         # 1. Authoritative: wiki/entities/Acme Corp.md
