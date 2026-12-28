@@ -1225,7 +1225,7 @@ def extract_csv(
 
     try:
         rows = []
-        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+        with open(file_path, "r", encoding="utf-8-sig", errors="ignore") as f:
             reader = csv.reader(f)
             for row in reader:
                 rows.append(

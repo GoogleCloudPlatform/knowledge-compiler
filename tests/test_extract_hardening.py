@@ -142,6 +142,20 @@ class TestTabularRowCaps(unittest.TestCase):
     def tearDown(self):
         self.tmp_dir.cleanup()
 
+    def test_extract_csv_bom_before_quoted_header(self):
+        csv_file = self.vault_root / "raw" / "regions.csv"
+        csv_file.write_bytes(
+            '"City, region",Cost\r\n"Paris, FR",7\r\n'.encode("utf-8-sig")
+        )
+
+        ok = extract_source.extract_csv(csv_file, self.vault_root, force=True)
+        self.assertTrue(ok)
+        content = csv_file.with_suffix(".md").read_text(encoding="utf-8")
+        self.assertIn("col_count: 2", content)
+        self.assertIn(
+            "| City, region | Cost |\n| --- | --- |\n| Paris, FR | 7 |", content
+        )
+
     def test_extract_csv_default_cap(self):
         csv_file = self.vault_root / "raw" / "inventory.csv"
         with open(csv_file, "w", newline="", encoding="utf-8") as f:
