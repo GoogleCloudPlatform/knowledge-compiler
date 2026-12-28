@@ -342,6 +342,24 @@ class TestTabularRowCaps(unittest.TestCase):
         self.assertNotIn("Ask for budget", slides[1])
         self.assertIn("### Speaker Notes:\n> Ask for budget", slides[3])
 
+    def test_extract_pptx_stdlib_ignores_external_notes_relationship(self):
+        pptx_file = self.vault_root / "raw" / "deck_external_rel.pptx"
+        rel_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        with zipfile.ZipFile(pptx_file, "w") as zf:
+            zf.writestr("ppt/slides/slide1.xml", "<sld><p><t>Slide One</t></p></sld>")
+            zf.writestr(
+                "ppt/slides/_rels/slide1.xml.rels",
+                f'<Relationships><Relationship Id="rId1" Type="{rel_ns}/notesSlide" '
+                'Target="https://example.invalid/notesSlide1.xml" TargetMode="External"/></Relationships>',
+            )
+            zf.writestr("ppt/notesSlides/notesSlide1.xml", "<notes><p><t>Internal note</t></p></notes>")
+
+        with mock.patch.dict("sys.modules", {"pptx": None}):
+            self.assertTrue(extract_source.extract_pptx(pptx_file, self.vault_root, force=True))
+        md = (self.vault_root / "raw" / "deck_external_rel.md").read_text(encoding="utf-8")
+        self.assertIn("Slide One", md)
+        self.assertNotIn("Internal note", md)
+
     def test_process_target_propagates_max_rows(self):
         csv_file = self.vault_root / "raw" / "target_test.csv"
         with open(csv_file, "w", newline="", encoding="utf-8") as f:

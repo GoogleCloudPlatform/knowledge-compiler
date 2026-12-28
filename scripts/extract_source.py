@@ -364,7 +364,8 @@ def _extract_pptx_stdlib(
     slide_entries: list[tuple[int, str]] = []
     notes_map: dict[int, str] = {}
     with zipfile.ZipFile(file_path, "r") as z:
-        for name in z.namelist():
+        names_set = set(z.namelist())
+        for name in names_set:
             m_slide = re.fullmatch(r"ppt/slides/slide(\d+)\.xml", name)
             if m_slide:
                 slide_entries.append((int(m_slide.group(1)), name))
@@ -415,17 +416,19 @@ def _extract_pptx_stdlib(
             try:
                 notes_name = notes_map.get(slide_num)
                 rels_name = f"ppt/slides/_rels/slide{slide_num}.xml.rels"
-                if rels_name in z.namelist():
+                if rels_name in names_set:
                     # Notes files are numbered separately, so slide3 can own notesSlide1.
                     notes_name = next(
                         (
-                            "ppt/notesSlides/" + PurePosixPath(rel.get("Target", "")).name
+                            "ppt/notesSlides/" + target_name
                             for rel in _safe_parse_xml(_read_member_bytes(z, rels_name))
-                            if rel.get("Type", "").endswith("/notesSlide")
+                            if rel.get("TargetMode") != "External"
+                            and rel.get("Type", "").endswith("/notesSlide")
+                            and (target_name := PurePosixPath(rel.get("Target", "")).name)
                         ),
                         None,
                     )
-                if notes_name:
+                if notes_name and notes_name in names_set:
                     n_root = _safe_parse_xml(_read_member_bytes(z, notes_name))
                     n_runs = [
                         t.text.strip()
