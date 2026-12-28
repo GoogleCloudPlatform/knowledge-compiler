@@ -274,6 +274,31 @@ class TestTabularRowCaps(unittest.TestCase):
         self.assertNotIn("far", content)
         self.assertIn("[TRUNCATED: showing 100 of more than 100 columns]", content)
 
+    def test_extract_pptx_stdlib_keeps_notes_on_their_slide(self):
+        pptx_file = self.vault_root / "raw" / "deck.pptx"
+        rel_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        with zipfile.ZipFile(pptx_file, "w") as zf:
+            for num in (1, 2, 3):
+                zf.writestr(f"ppt/slides/slide{num}.xml", f"<sld><p><t>Topic {num}</t></p></sld>")
+                # Only slide 3 has notes, so they are stored as notesSlide1.xml.
+                notes_rel = (
+                    f'<Relationship Id="rId2" Type="{rel_ns}/notesSlide" '
+                    'Target="../notesSlides/notesSlide1.xml"/>'
+                )
+                zf.writestr(
+                    f"ppt/slides/_rels/slide{num}.xml.rels",
+                    f'<Relationships><Relationship Id="rId1" Type="{rel_ns}/slideLayout" '
+                    'Target="../slideLayouts/slideLayout1.xml"/>'
+                    f'{notes_rel if num == 3 else ""}</Relationships>',
+                )
+            zf.writestr("ppt/notesSlides/notesSlide1.xml", "<notes><p><t>Ask for budget</t></p></notes>")
+
+        with mock.patch.dict("sys.modules", {"pptx": None}):
+            self.assertTrue(extract_source.extract_pptx(pptx_file, self.vault_root, force=True))
+        slides = (self.vault_root / "raw" / "deck.md").read_text(encoding="utf-8").split("## Slide ")
+        self.assertNotIn("Ask for budget", slides[1])
+        self.assertIn("### Speaker Notes:\n> Ask for budget", slides[3])
+
     def test_process_target_propagates_max_rows(self):
         csv_file = self.vault_root / "raw" / "target_test.csv"
         with open(csv_file, "w", newline="", encoding="utf-8") as f:

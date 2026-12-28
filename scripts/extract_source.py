@@ -412,9 +412,21 @@ def _extract_pptx_stdlib(
                     for b in paragraphs[1:]:
                         lines.append(f"- {b}")
                     lines.append("")
-            if slide_num in notes_map:
-                try:
-                    n_root = _safe_parse_xml(_read_member_bytes(z, notes_map[slide_num]))
+            try:
+                notes_name = notes_map.get(slide_num)
+                rels_name = f"ppt/slides/_rels/slide{slide_num}.xml.rels"
+                if rels_name in z.namelist():
+                    # Notes files are numbered separately, so slide3 can own notesSlide1.
+                    notes_name = next(
+                        (
+                            "ppt/notesSlides/" + PurePosixPath(rel.get("Target", "")).name
+                            for rel in _safe_parse_xml(_read_member_bytes(z, rels_name))
+                            if rel.get("Type", "").endswith("/notesSlide")
+                        ),
+                        None,
+                    )
+                if notes_name:
+                    n_root = _safe_parse_xml(_read_member_bytes(z, notes_name))
                     n_runs = [
                         t.text.strip()
                         for t in n_root.iter()
@@ -423,8 +435,8 @@ def _extract_pptx_stdlib(
                     if n_runs:
                         lines.append("### Speaker Notes:")
                         lines.append(f"> {' '.join(n_runs)}\n")
-                except Exception:
-                    pass
+            except Exception:
+                pass
             lines.append("---\n")
     return lines
 
