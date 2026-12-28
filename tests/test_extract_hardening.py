@@ -236,6 +236,34 @@ class TestTabularRowCaps(unittest.TestCase):
         self.assertNotIn("| App_11 |", content2)
         self.assertIn("[TRUNCATED: showing 10 of 80 data rows]", content2)
 
+    def test_extract_xlsx_stdlib_follows_reordered_sheet_relationships(self):
+        xlsx_file = self.vault_root / "raw" / "regions.xlsx"
+        with zipfile.ZipFile(xlsx_file, "w") as zf:
+            zf.writestr(
+                "xl/workbook.xml",
+                '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                '<sheets><sheet name="West" sheetId="2" r:id="rId5"/>'
+                '<sheet name="East" sheetId="1" r:id="rId3"/></sheets></workbook>',
+            )
+            rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
+            zf.writestr(
+                "xl/_rels/workbook.xml.rels",
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                f'<Relationship Id="rId3" Type="{rel}" Target="worksheets/sheet1.xml"/>'
+                f'<Relationship Id="rId5" Type="{rel}" Target="/xl/worksheets/sheet2.xml"/>'
+                '</Relationships>',
+            )
+            for number, value in [(1, "10"), (2, "20")]:
+                zf.writestr(
+                    f"xl/worksheets/sheet{number}.xml",
+                    f"<worksheet><sheetData><row><c><v>{value}</v></c></row></sheetData></worksheet>",
+                )
+
+        self.assertEqual(
+            extract_source._extract_xlsx_stdlib(xlsx_file),
+            [("West", [["20"]]), ("East", [["10"]])],
+        )
+
     def test_extract_xlsx_stdlib_keeps_columns_after_blank_cells(self):
         xlsx_file = self.vault_root / "raw" / "costs.xlsx"
 
