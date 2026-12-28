@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 from collections import OrderedDict
 import copy
+from functools import partial
 import hashlib
 import hmac
 import http
@@ -55,7 +56,7 @@ import tempfile
 import threading
 import urllib.parse
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 # Ensure sibling imports work regardless of working directory
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -566,6 +567,8 @@ def _extract_fm_epistemic_targets(
     yaml_text: str | None,
     has_valid_fm: bool,
     wikilink_re: re.Pattern[str],
+    *,
+    resolve_superseded_by: Callable[[str], str | None] | None = None,
 ) -> list[tuple[str, str]]:
     """Extract explicit 5-way epistemic targets from YAML frontmatter (`x-kc-*` and legacy keys)."""
     outbound: list[tuple[str, str]] = []
@@ -610,14 +613,23 @@ def _extract_fm_epistemic_targets(
         clean_sup = re.sub(r"^\[\[|\]\]$", "", sup_by.strip())
         clean_sup = re.split(r"\\?\|", clean_sup)[0].split("#", 1)[0].split("?", 1)[0].strip()
         if clean_sup and not _URI_SCHEME_RE.match(clean_sup) and not clean_sup.startswith("//"):
-            clean_sup = urllib.parse.unquote(clean_sup).replace("\\", "/").lstrip("/")
-            if clean_sup.lower().endswith(".md"):
-                clean_sup = clean_sup[:-3]
-            if clean_sup:
-                pair = (clean_sup.lower(), "SUPERSEDES")
+            decoded = urllib.parse.unquote(clean_sup).replace("\\", "/")
+            if (
+                resolve_superseded_by is not None
+                and decoded.lower().endswith(".md")
+                and not sup_by.lstrip().startswith("[[")
+            ):
+                # A missing OKF path must not promote a namesake via wikilink lookup.
+                replacement = resolve_superseded_by(clean_sup.replace("\\", "/"))
+            else:
+                replacement = decoded.lstrip("/")
+                if replacement.lower().endswith(".md"):
+                    replacement = replacement[:-3]
+            if replacement:
+                pair = (replacement.lower(), "SUPERSEDES")
                 if pair not in seen_pairs:
                     seen_pairs.add(pair)
-                    outbound.append((clean_sup, "SUPERSEDES"))
+                    outbound.append((replacement, "SUPERSEDES"))
     return outbound
 
 
@@ -942,6 +954,18 @@ def build_vault_graph(
     raw_nodes: dict[str, dict[str, Any]] = {}
     exact_path_to_rel = {path.lower(): path for path in all_md_files}
     wikilink_pattern = re.compile(r"\[\[([^\[\]\n]{1,512})\]\]")
+    bundle_version = okf.SUPPORTED_OKF_VERSION if okf.is_v03_vault(vault_root) else None
+
+    def _resolve_replacement(source: Path, target: str) -> str | None:
+        try:
+            _, path = okf.resolve_okf_path(vault_root, source, target, okf_version=bundle_version)
+        except OSError:
+            # Some platforms raise on overlong paths during the existence check.
+            return None
+        if path is None:
+            return None
+        rel = path.relative_to(vault_root).as_posix()
+        return rel if rel in all_md_files else exact_path_to_rel.get(rel.lower())
 
     for rel_path, data in all_md_files.items():
         content = data["full_path"].read_text(encoding="utf-8", errors="ignore")
@@ -961,7 +985,8 @@ def build_vault_graph(
 
         # 1. Explicit frontmatter epistemic relationship fields
         outbound_typed: list[tuple[str, str]] = _extract_fm_epistemic_targets(
-            fm, yaml_text, has_valid_fm, wikilink_pattern
+            fm, yaml_text, has_valid_fm, wikilink_pattern,
+            resolve_superseded_by=partial(_resolve_replacement, data["full_path"]),
         )
 
         # 2. Wikilinks and relative Markdown `.md` links inside masked body
