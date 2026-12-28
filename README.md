@@ -88,7 +88,16 @@ The repository also ships `gemini-extension.json` and standard open `skills/<nam
 | **OpenClaw** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a openclaw` | All 10 skills in `~/.openclaw/skills/` (also reads `~/.agents/skills/`) |
 <!-- mdformat on -->
 
-> **Alternative installs**: For Gemini CLI skills only (without `rules/AGENTS.md`), run `gemini skills install https://github.com/GoogleCloudPlatform/knowledge-compiler --path skills`. For Hermes Hub tap discovery, run `hermes skills tap add GoogleCloudPlatform/knowledge-compiler`.
+> **Alternative installs**: For Gemini CLI skills only (without `rules/AGENTS.md`), run `gemini skills install https://github.com/GoogleCloudPlatform/knowledge-compiler --path skills`. For Hermes Agent, `hermes skills tap add GoogleCloudPlatform/knowledge-compiler` registers the repo, and skills are installed by path with `hermes skills install GoogleCloudPlatform/knowledge-compiler/skills/<name>` (tap skills are not indexed by `hermes skills search`).
+>
+> **Hermes Agent upgrade notes**: If `~/.hermes/skills/knowledge-compiler/` already exists as a category folder holding all 10 skills (for example from a manual copy of an earlier skills bundle), the `npx skills` installer refuses to replace it (`SKILLS_CATEGORY_DIR_CONFLICT`) because a skill in this repo also carries the name `knowledge-compiler`, and it installs only 9 of 10. Move the old folder aside first, then reinstall:
+>
+> ```bash
+> mkdir -p ~/.hermes/skills_backup && mv ~/.hermes/skills/knowledge-compiler ~/.hermes/skills_backup/
+> npx skills add GoogleCloudPlatform/knowledge-compiler -g -a hermes-agent --yes
+> ```
+>
+> The skills CLI also runs a Snyk audit that blocks on `ingest` (W011 third-party content exposure) by default; review the finding and pass `--yes` to proceed.
 >
 > **Optional CLI commands on `$PATH`**: Run `python3 -m pip install "knowledge-compiler[extract] @ git+https://github.com/GoogleCloudPlatform/knowledge-compiler.git"` (`py -3` on Windows) to install the standalone Python CLI tools (`vault-lint`, `vault-query`, `vault-correct`, `vault-extract`, and `vault-graph`) alongside skills in any agent above. Note: this non-editable install ships CLI tools only; use **Option 3** below (`git clone` + `python3 -m pip install -e ".[extract]"`) to run the universal `kc-install-plugin` installer.
 
@@ -222,7 +231,7 @@ Use **Knowledge Compiler** through slash commands inside your AI coding agent or
 | **Gemini CLI** | `gemini extensions install https://github.com/GoogleCloudPlatform/knowledge-compiler` (or `kc-install-plugin --agents gemini`) | All 10 `SKILL.md` bundles + `rules/AGENTS.md` context |
 | **Cursor, Copilot, Codex &amp; OpenCode** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g` (or `kc-install-plugin --agents cursor`) | All 10 `SKILL.md` workflows in `~/.agents/skills/` + optional `vault-*` CLI |
 | **Claude Code** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a claude-code` (or `kc-install-plugin --agents claude`) | All 10 portable `SKILL.md` bundles in `~/.claude/skills/` |
-| **Hermes Agent** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a hermes-agent` (or `hermes skills tap add GoogleCloudPlatform/knowledge-compiler`) | All 10 portable `SKILL.md` bundles in `~/.hermes/skills/` |
+| **Hermes Agent** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a hermes-agent` (or `hermes skills tap add` + `hermes skills install .../skills/<name>`) | All 10 portable `SKILL.md` bundles in `~/.hermes/skills/` |
 | **OpenClaw** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a openclaw` (or `kc-install-plugin --agents openclaw`) | All 10 portable `SKILL.md` bundles in `~/.openclaw/skills/` (or `~/.agents/skills/`) |
 | **Standalone CLI &amp; CI Pipelines** | `python3 -m pip install -e ".[extract]"` (+ `kc-install-plugin --agents all`) | Deterministic `vault-lint --strict --json`, `vault-query`, `vault-correct`, `vault-graph --export`, and universal skill sync |
 <!-- mdformat on -->
