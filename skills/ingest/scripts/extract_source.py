@@ -844,7 +844,8 @@ def extract_pptx(file_path: Path, vault_root: Path, force: bool = False):
                     table_lines = []
                     for row_idx, row in enumerate(shape.table.rows):
                         row_cells = [
-                            cell.text.strip().replace("\n", " ") for cell in row.cells
+                            cell.text.strip().replace("\n", " ").replace("|", "\\|")
+                            for cell in row.cells
                         ]
                         table_lines.append("| " + " | ".join(row_cells) + " |")
                         if row_idx == 0:

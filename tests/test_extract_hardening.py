@@ -164,6 +164,61 @@ class TestTabularRowCaps(unittest.TestCase):
             tables, ["| Market \\| tier | Cost |\n| --- | --- |\n| APAC \\| Pro | 29 |"]
         )
 
+    def test_pptx_table_pipes_stay_in_their_cells(self):
+        import types
+
+        pptx_file = self.vault_root / "raw" / "pricing.pptx"
+        with zipfile.ZipFile(pptx_file, "w") as zf:
+            zf.writestr("ppt/slides/slide1.xml", "<sld><p><t>Slide 1</t></p></sld>")
+
+        class _Cell:
+            def __init__(self, text):
+                self.text = text
+
+        class _Row:
+            def __init__(self, texts):
+                self.cells = [_Cell(t) for t in texts]
+
+        class _Table:
+            rows = [_Row(["Market | tier", "Cost"]), _Row(["APAC | Pro", "29"])]
+
+        class _Shape:
+            has_text_frame = False
+            has_table = True
+            table = _Table()
+
+        class _Shapes(list):
+            title = None
+
+        class _Slide:
+            shapes = _Shapes([_Shape()])
+            has_notes_slide = False
+
+        class _Presentation:
+            def __init__(self, _path):
+                self.slides = [_Slide()]
+
+        fake_pptx = types.ModuleType("pptx")
+        fake_pptx.Presentation = _Presentation
+        fake_enum = types.ModuleType("pptx.enum")
+        fake_shapes = types.ModuleType("pptx.enum.shapes")
+        fake_shapes.MSO_SHAPE_TYPE = types.SimpleNamespace(PLACEHOLDER=14)
+        with mock.patch.dict(
+            "sys.modules",
+            {
+                "pptx": fake_pptx,
+                "pptx.enum": fake_enum,
+                "pptx.enum.shapes": fake_shapes,
+            },
+        ):
+            ok = extract_source.extract_pptx(pptx_file, self.vault_root, force=True)
+        self.assertTrue(ok)
+        content = (self.vault_root / "raw" / "pricing.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "| Market \\| tier | Cost |\n| --- | --- |\n| APAC \\| Pro | 29 |",
+            content,
+        )
+
     def test_extract_csv_bom_before_quoted_header(self):
         csv_file = self.vault_root / "raw" / "regions.csv"
         csv_file.write_bytes(
