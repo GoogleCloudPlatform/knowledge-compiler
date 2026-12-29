@@ -133,7 +133,7 @@ class TestPdfExtractionHardening(unittest.TestCase):
 
 
 class TestTabularRowCaps(unittest.TestCase):
-    """Verifies row capping (--max-rows) and pipe escaping in CSV/XLSX extractors."""
+    """Verifies row capping (--max-rows) and pipe escaping in table extractors."""
 
     def setUp(self):
         self.tmp_dir = tempfile.TemporaryDirectory()
@@ -142,6 +142,27 @@ class TestTabularRowCaps(unittest.TestCase):
 
     def tearDown(self):
         self.tmp_dir.cleanup()
+
+    def test_docx_table_pipes_stay_in_their_cells(self):
+        path = self.vault_root / "raw" / "rates.docx"
+        with zipfile.ZipFile(path, "w") as zf:
+            zf.writestr(
+                "word/document.xml",
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                "<w:body><w:p><w:r><w:t>Pricing | internal</w:t></w:r></w:p>"
+                "<w:tbl><w:tr>"
+                "<w:tc><w:p><w:r><w:t>Market | tier</w:t></w:r></w:p></w:tc>"
+                "<w:tc><w:p><w:r><w:t>Cost</w:t></w:r></w:p></w:tc>"
+                "</w:tr><w:tr>"
+                "<w:tc><w:p><w:r><w:t>APAC | Pro</w:t></w:r></w:p></w:tc>"
+                "<w:tc><w:p><w:r><w:t>29</w:t></w:r></w:p></w:tc>"
+                "</w:tr></w:tbl></w:body></w:document>",
+            )
+        paragraphs, tables = extract_source._extract_docx_stdlib(path)
+        self.assertEqual(paragraphs, ["Pricing | internal"])
+        self.assertEqual(
+            tables, ["| Market \\| tier | Cost |\n| --- | --- |\n| APAC \\| Pro | 29 |"]
+        )
 
     def test_extract_csv_bom_before_quoted_header(self):
         csv_file = self.vault_root / "raw" / "regions.csv"

@@ -479,7 +479,7 @@ def _extract_docx_stdlib(file_path: Path) -> tuple[list[str], list[str]]:
                             for t in tc.iter()
                             if _xml_local_name(t.tag) == "t" and t.text
                         ]
-                        cells.append(" ".join("".join(c_runs).split()))
+                        cells.append(" ".join("".join(c_runs).split()).replace("|", "\\|"))
                     if cells:
                         t_lines.append("| " + " | ".join(cells) + " |")
                         if r_idx == 0:
@@ -1038,7 +1038,10 @@ def extract_docx(file_path: Path, vault_root: Path, force: bool = False):
             for table in doc.tables:
                 table_lines = []
                 for row_idx, row in enumerate(table.rows):
-                    row_cells = [cell.text.strip().replace("\n", " ") for cell in row.cells]
+                    row_cells = [
+                        cell.text.strip().replace("\n", " ").replace("|", "\\|")
+                        for cell in row.cells
+                    ]
                     table_lines.append("| " + " | ".join(row_cells) + " |")
                     if row_idx == 0:
                         table_lines.append(
