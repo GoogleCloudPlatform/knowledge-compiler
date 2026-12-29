@@ -146,14 +146,17 @@ class TestVaultEvalAndGraphExpansion(unittest.TestCase):
             root = Path(tmp)
             legacy = "wiki/concepts/eu/Retired.md"
             sibling = "wiki/concepts/eu/Current Route.md"
+            parent = "wiki/concepts/Current Route.md"
             other = "wiki/Current Route.md"
             (root / legacy).parent.mkdir(parents=True)
             (root / sibling).write_text("# Regional route\n", encoding="utf-8")
+            (root / parent).write_text("# Parent route\n", encoding="utf-8")
             (root / other).write_text("---\ntitle: Global route\n---\n", encoding="utf-8")
 
             (root / "log.md").write_text("## 2026-11-08\n", encoding="utf-8")
             for version, target, expected in (
                 ("0.3", "Current%20Route.md#overview", sibling),
+                ("0.3", "../Current%20Route.md?lang=en#overview", parent),
                 ("0.3", "../missing/Current%20Route.md", None),
                 ("0.3", "x" * 1024 + "/Current%20Route.md", None),
                 ("0.3", "/wiki/Current%20Route.md", other),
@@ -177,8 +180,8 @@ class TestVaultEvalAndGraphExpansion(unittest.TestCase):
                         [expected, legacy] if expected else [legacy],
                     )
                     self.assertEqual(
-                        [alert["type"] for alert in result["epistemic_alerts"]],
-                        ["SUPERSEDES"] if expected else [],
+                        [(a["type"], {a["source"], a["related"]}) for a in result["epistemic_alerts"]],
+                        [("SUPERSEDES", {legacy, expected})] if expected else [],
                     )
 
     def test_expand_hops_backward_compatible_and_promotes_supersedes(self) -> None:
