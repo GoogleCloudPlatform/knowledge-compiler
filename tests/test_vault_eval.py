@@ -151,6 +151,7 @@ class TestVaultEvalAndGraphExpansion(unittest.TestCase):
             (root / sibling).write_text("# Regional route\n", encoding="utf-8")
             (root / other).write_text("---\ntitle: Global route\n---\n", encoding="utf-8")
 
+            (root / "log.md").write_text("## 2026-11-08\n", encoding="utf-8")
             for version, target, expected in (
                 ("0.3", "Current%20Route.md#overview", sibling),
                 ("0.3", "../missing/Current%20Route.md", None),
@@ -158,13 +159,13 @@ class TestVaultEvalAndGraphExpansion(unittest.TestCase):
                 ("0.3", "/wiki/Current%20Route.md", other),
                 ("0.3", "wiki/Current%20Route.md", None),
                 ("0.2", "wiki/Current%20Route.md", other),
+                (None, "wiki/Current%20Route.md", other),
                 ("0.3", "[[Global route]]", other),
                 ("0.3", "[[Current Route.md]]", other),
             ):
                 with self.subTest(version=version, target=target):
-                    (root / "index.md").write_text(
-                        f'---\nokf_version: "{version}"\n---\n', encoding="utf-8"
-                    )
+                    index = f'---\nokf_version: "{version}"\n---\n' if version else "# Index\n"
+                    (root / "index.md").write_text(index, encoding="utf-8")
                     (root / legacy).write_text(
                         "---\ntype: concept\nstatus: deprecated\n"
                         f'superseded_by: "{target}"\n---\nlegacyroute42\n',

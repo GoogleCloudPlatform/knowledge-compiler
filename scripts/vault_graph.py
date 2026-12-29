@@ -954,7 +954,8 @@ def build_vault_graph(
     raw_nodes: dict[str, dict[str, Any]] = {}
     exact_path_to_rel = {path.lower(): path for path in all_md_files}
     wikilink_pattern = re.compile(r"\[\[([^\[\]\n]{1,512})\]\]")
-    bundle_version = okf.SUPPORTED_OKF_VERSION if okf.is_v03_vault(vault_root) else None
+    # Only a declared version disables the v0.2 path fallback, even with a dated log.
+    bundle_version = okf.SUPPORTED_OKF_VERSION if okf.is_v03_vault(vault_root, log_text="") else None
 
     def _resolve_replacement(source: Path, target: str) -> str | None:
         try:
