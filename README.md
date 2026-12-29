@@ -88,18 +88,23 @@ The repository also ships `gemini-extension.json` and standard open `skills/<nam
 | **OpenClaw** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a openclaw` | All 10 skills in `~/.openclaw/skills/` (also reads `~/.agents/skills/`) |
 <!-- mdformat on -->
 
-> **Alternative installs**: For Gemini CLI skills only (without `rules/AGENTS.md`), run `gemini skills install https://github.com/GoogleCloudPlatform/knowledge-compiler --path skills`. For Hermes Agent, `hermes skills tap add GoogleCloudPlatform/knowledge-compiler` registers the repo, and skills are installed by path with `hermes skills install GoogleCloudPlatform/knowledge-compiler/skills/<name>` (tap skills are not indexed by `hermes skills search`).
->
-> **Hermes Agent upgrade notes**: If `~/.hermes/skills/knowledge-compiler/` already exists as a category folder holding all 10 skills (for example from a manual copy of an earlier skills bundle), the `npx skills` installer refuses to replace it (`SKILLS_CATEGORY_DIR_CONFLICT`) because a skill in this repo also carries the name `knowledge-compiler`, and it installs only 9 of 10. Move the old folder aside first, then reinstall:
->
-> ```bash
-> mkdir -p ~/.hermes/skills_backup && mv ~/.hermes/skills/knowledge-compiler ~/.hermes/skills_backup/
-> npx skills add GoogleCloudPlatform/knowledge-compiler -g -a hermes-agent --yes
-> ```
->
-> The skills CLI also runs a Snyk audit that blocks on `ingest` (W011 third-party content exposure) by default; review the finding and pass `--yes` to proceed.
+> **Alternative installs**: For Gemini CLI skills only (without `rules/AGENTS.md`), run `gemini skills install https://github.com/GoogleCloudPlatform/knowledge-compiler --path skills`. For Hermes Agent taps, run `hermes skills tap add GoogleCloudPlatform/knowledge-compiler`, then `hermes skills install GoogleCloudPlatform/knowledge-compiler/skills/<name>`.
 >
 > **Optional CLI commands on `$PATH`**: Run `python3 -m pip install "knowledge-compiler[extract] @ git+https://github.com/GoogleCloudPlatform/knowledge-compiler.git"` (`py -3` on Windows) to install the standalone Python CLI tools (`vault-lint`, `vault-query`, `vault-correct`, `vault-extract`, and `vault-graph`) alongside skills in any agent above. Note: this non-editable install ships CLI tools only; use **Option 3** below (`git clone` + `python3 -m pip install -e ".[extract]"`) to run the universal `kc-install-plugin` installer.
+
+<details>
+<summary><strong>Hermes Agent notes (audit prompt &amp; legacy folder upgrades)</strong></summary>
+
+- **Audit prompt**: `npx skills` runs a Snyk check on `ingest` (`W011`, third-party content exposure); review the finding and add `--yes` to proceed.
+- **Tap discovery**: `hermes skills tap add` registers the repo without indexing skills in `hermes skills search`; install by path (`GoogleCloudPlatform/knowledge-compiler/skills/<name>`).
+- **Upgrading from an older manual folder**: If `~/.hermes/skills/knowledge-compiler/` already exists as a category folder (`SKILLS_CATEGORY_DIR_CONFLICT` — a skill in this repo shares the name `knowledge-compiler`), move it aside before reinstalling:
+
+```bash
+mkdir -p ~/.hermes/skills_backup && mv ~/.hermes/skills/knowledge-compiler ~/.hermes/skills_backup/
+npx skills add GoogleCloudPlatform/knowledge-compiler -g -a hermes-agent --yes
+```
+
+</details>
 
 ### Option 3: Standalone CLI, Universal Installer (`kc-install-plugin`), or CI
 
@@ -112,6 +117,9 @@ python3 -m pip install -e ".[extract]"
 ```
 
 *(On Windows, use `py -3` instead of `python3`.)*
+
+<details>
+<summary><strong>CLI walkthrough: starter vault demo, <code>vault-init</code>, OKF v0.3 migration &amp; <code>kc-install-plugin</code></strong></summary>
 
 #### 1. Explore the Included 21-Note OKF v0.3 Starter Vault
 
@@ -154,6 +162,8 @@ kc-install-plugin
 # Optional: enable Git sync & WikiSkill hooks in the Antigravity plugin
 vault-hooks enable
 ```
+
+</details>
 
 ---
 
@@ -222,7 +232,8 @@ Use **Knowledge Compiler** through slash commands inside your AI coding agent or
 | **Lifecycle Hook Manager** | *(CLI)* | `vault-hooks` | Inspects, enables, or disables the 3 opt-in hooks cleanly across both writable installs and read-only Marketplace mounts. |
 <!-- mdformat on -->
 
-### Using with AI Coding Agents and CI
+<details>
+<summary><strong>Full agent &amp; CI install matrix (including <code>kc-install-plugin --agents</code> flags)</strong></summary>
 
 <!-- mdformat off -->
 | Environment | Setup | Included Surfaces |
@@ -235,6 +246,8 @@ Use **Knowledge Compiler** through slash commands inside your AI coding agent or
 | **OpenClaw** | `npx skills add GoogleCloudPlatform/knowledge-compiler -g -a openclaw` (or `kc-install-plugin --agents openclaw`) | All 10 portable `SKILL.md` bundles in `~/.openclaw/skills/` (or `~/.agents/skills/`) |
 | **Standalone CLI &amp; CI Pipelines** | `python3 -m pip install -e ".[extract]"` (+ `kc-install-plugin --agents all`) | Deterministic `vault-lint --strict --json`, `vault-query`, `vault-correct`, `vault-graph --export`, and universal skill sync |
 <!-- mdformat on -->
+
+</details>
 
 ---
 
@@ -272,7 +285,14 @@ When you want to expose vault tools to external MCP clients or host a shared, cl
 | **Opt-In Self-Hosted Cloud Run MCP** | Opt-in ([`mcp.remote.json`](deploy/cloudrun-mcp/mcp.remote.json)) | Cloud Run `streamable-http` (`POST /mcp`) + versioned GCS Managed Folders | Teams deploying a client-isolated, IAM / OIDC JWT / Google OAuth 2.0 / IAP authenticated MCP endpoint inside their own GCP project. |
 <!-- mdformat on -->
 
-Both MCP transports share the exact same 5 read-only tool names (`kc_list_notes`, `kc_query_vault`, `kc_read_note`, `kc_lint_vault`, `kc_get_graph_summary`), so bundled workflows stay compatible if you start locally and later move a team to Cloud Run. Cloud Run also supports **two-way Interactive MCP Apps (`text/html;profile=mcp-app`)** — `kc_get_graph_summary` binds to `ui://knowledge-compiler/graph-explorer` with SEP-1865 `ui/initialize`, light/dark host theming, lazy `tools/call -> kc_read_note` inside `connectDomains: []` CSP, and `"Ask in Chat"` (`ui/message`) — plus opt-in `kc_write_note` (BM25 duplicate guard + deterministic `index.md`/`log.md` CAS bookkeeping), create-only `kc_capture_raw` for cross-connector capture, and an optional `purpose.md`-driven `google-genai` async compiler worker (`enable_compiler_worker = false` by default).
+<details>
+<summary><strong>MCP tools, Interactive MCP Apps (SEP-1865) &amp; optional async compiler worker</strong></summary>
+
+- **Identical 5-tool read-only contract**: Both local `stdio` and Cloud Run expose `kc_list_notes`, `kc_query_vault`, `kc_read_note`, `kc_lint_vault`, and `kc_get_graph_summary`, keeping workflows portable from local testing to team Cloud Run deployments.
+- **Two-way Interactive MCP Apps (`text/html;profile=mcp-app`)**: On Cloud Run, `kc_get_graph_summary` binds to `ui://knowledge-compiler/graph-explorer` with SEP-1865 `ui/initialize`, light/dark host theming, lazy `tools/call -> kc_read_note` inside `connectDomains: []` CSP, and `"Ask in Chat"` (`ui/message`).
+- **Opt-in write/capture &amp; async compiler**: Cloud Run also supports opt-in `kc_write_note` (BM25 duplicate guard + deterministic `index.md`/`log.md` CAS bookkeeping), create-only `kc_capture_raw`, and an optional `purpose.md`-driven `google-genai` async compiler worker (`enable_compiler_worker = false` by default).
+
+</details>
 
 [![Open in Cloud Shell](https://gstatic.com/cloudssh/images/open-btn.svg)](https://console.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/GoogleCloudPlatform/knowledge-compiler&cloudshell_tutorial=deploy/cloudrun-mcp/tutorial.md)
 
