@@ -364,7 +364,8 @@ def _extract_pptx_stdlib(
     slide_entries: list[tuple[int, str]] = []
     notes_map: dict[int, str] = {}
     with zipfile.ZipFile(file_path, "r") as z:
-        for name in z.namelist():
+        names_set = set(z.namelist())
+        for name in names_set:
             m_slide = re.fullmatch(r"ppt/slides/slide(\d+)\.xml", name)
             if m_slide:
                 slide_entries.append((int(m_slide.group(1)), name))
@@ -412,9 +413,23 @@ def _extract_pptx_stdlib(
                     for b in paragraphs[1:]:
                         lines.append(f"- {b}")
                     lines.append("")
-            if slide_num in notes_map:
-                try:
-                    n_root = _safe_parse_xml(_read_member_bytes(z, notes_map[slide_num]))
+            try:
+                notes_name = notes_map.get(slide_num)
+                rels_name = f"ppt/slides/_rels/slide{slide_num}.xml.rels"
+                if rels_name in names_set:
+                    # Notes files are numbered separately, so slide3 can own notesSlide1.
+                    notes_name = next(
+                        (
+                            "ppt/notesSlides/" + target_name
+                            for rel in _safe_parse_xml(_read_member_bytes(z, rels_name))
+                            if rel.get("TargetMode") != "External"
+                            and rel.get("Type", "").endswith("/notesSlide")
+                            and (target_name := PurePosixPath(rel.get("Target", "")).name)
+                        ),
+                        None,
+                    )
+                if notes_name and notes_name in names_set:
+                    n_root = _safe_parse_xml(_read_member_bytes(z, notes_name))
                     n_runs = [
                         t.text.strip()
                         for t in n_root.iter()
@@ -423,8 +438,8 @@ def _extract_pptx_stdlib(
                     if n_runs:
                         lines.append("### Speaker Notes:")
                         lines.append(f"> {' '.join(n_runs)}\n")
-                except Exception:
-                    pass
+            except Exception:
+                pass
             lines.append("---\n")
     return lines
 
@@ -474,6 +489,42 @@ def _extract_docx_stdlib(file_path: Path) -> tuple[list[str], list[str]]:
     return paragraphs, tables
 
 
+def _xlsx_worksheets(z: zipfile.ZipFile, names: set[str]) -> list[tuple[str, str]]:
+    """Pair tab names with their worksheet parts in workbook order."""
+    sheets = []
+    if "xl/workbook.xml" in names:
+        workbook = _safe_parse_xml(_read_member_bytes(z, "xl/workbook.xml"))
+        sheets = [s for s in workbook.iter() if _xml_local_name(s.tag) == "sheet" and s.get("name")]
+
+    # Moving a tab changes workbook order without renaming sheetN.xml.
+    rels_path = "xl/_rels/workbook.xml.rels"
+    if sheets and rels_path in names:
+        targets = {}
+        for rel in _safe_parse_xml(_read_member_bytes(z, rels_path)):
+            if rel.get("TargetMode") == "External" or not rel.get("Type", "").endswith("/worksheet"):
+                continue
+            part = (PurePosixPath("xl") / rel.get("Target", "")).as_posix().lstrip("/")
+            if part in names and part.startswith("xl/worksheets/") and rel.get("Id"):
+                targets[rel.attrib["Id"]] = part
+        result = []
+        for sheet in sheets:
+            rid = next((v for k, v in sheet.attrib.items() if _xml_local_name(k) == "id"), None)
+            if rid in targets:
+                result.append((sheet.attrib["name"], targets[rid]))
+        return result
+
+    # Minimal exports may omit the workbook or its relationships.
+    numbered = sorted(
+        (int(m.group(1)), n)
+        for n in names
+        if (m := re.fullmatch(r"xl/worksheets/sheet(\d+)\.xml", n))
+    )
+    return [
+        (sheets[i].attrib["name"] if i < len(sheets) else f"Sheet{i + 1}", path)
+        for i, (_, path) in enumerate(numbered)
+    ]
+
+
 def _extract_xlsx_stdlib(file_path: Path) -> list[tuple[str, list[list[str]]]]:
     """Zero-dependency stdlib zipfile + ElementTree XLSX extractor for stock Linux Python."""
     if not validate_safe_ooxml_zip(file_path):
@@ -494,25 +545,7 @@ def _extract_xlsx_stdlib(file_path: Path) -> list[tuple[str, list[list[str]]]]:
                     ]
                     shared_strings.append("".join(parts))
 
-        sheet_names: list[str] = []
-        if "xl/workbook.xml" in names:
-            wb_root = _safe_parse_xml(_read_member_bytes(z, "xl/workbook.xml"))
-            for el in wb_root.iter():
-                if _xml_local_name(el.tag) == "sheet" and el.attrib.get("name"):
-                    sheet_names.append(el.attrib["name"])
-
-        ws_files = sorted(
-            (
-                (int(m.group(1)), n)
-                for n in names
-                if (m := re.fullmatch(r"xl/worksheets/sheet(\d+)\.xml", n))
-            ),
-            key=lambda x: x[0],
-        )
-        for idx, (_snum, ws_path) in enumerate(ws_files):
-            s_title = (
-                sheet_names[idx] if idx < len(sheet_names) else f"Sheet{idx + 1}"
-            )
+        for s_title, ws_path in _xlsx_worksheets(z, names):
             ws_root = _safe_parse_xml(_read_member_bytes(z, ws_path))
             rows: list[list[str]] = []
             for el in ws_root.iter():
@@ -1225,7 +1258,7 @@ def extract_csv(
 
     try:
         rows = []
-        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+        with open(file_path, "r", encoding="utf-8-sig", errors="ignore") as f:
             reader = csv.reader(f)
             for row in reader:
                 rows.append(
@@ -1725,7 +1758,19 @@ def process_target(
     return results
 
 
+def _configure_utf8_stdio() -> None:
+    """Mirror okf.configure_utf8_stdio(); the copy bundled with the ingest skill cannot import okf."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
 def main():
+    _configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Universal Source Extraction Tool with SHA-256 Caching for Antigravity Knowledge Compilers."
     )

@@ -268,7 +268,8 @@ def _run_single_cli_check(
         cwd=str(work_dir),
         env=env,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=120,
         check=False,
     )
@@ -523,7 +524,8 @@ def _evaluate_agent_post_checks(
             cwd=str(work_dir),
             env=env,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=120,
             check=False,
         )
@@ -633,7 +635,8 @@ def _run_case_cli_checks(
                     cwd=str(work_dir),
                     env=env,
                     capture_output=True,
-                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     timeout=300,
                     check=False,
                 )

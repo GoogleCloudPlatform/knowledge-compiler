@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 from pathlib import Path
 import socket
 import struct
@@ -142,6 +143,20 @@ class TestTabularRowCaps(unittest.TestCase):
     def tearDown(self):
         self.tmp_dir.cleanup()
 
+    def test_extract_csv_bom_before_quoted_header(self):
+        csv_file = self.vault_root / "raw" / "regions.csv"
+        csv_file.write_bytes(
+            '"City, region",Cost\r\n"Paris, FR",7\r\n'.encode("utf-8-sig")
+        )
+
+        ok = extract_source.extract_csv(csv_file, self.vault_root, force=True)
+        self.assertTrue(ok)
+        content = csv_file.with_suffix(".md").read_text(encoding="utf-8")
+        self.assertIn("col_count: 2", content)
+        self.assertIn(
+            "| City, region | Cost |\n| --- | --- |\n| Paris, FR | 7 |", content
+        )
+
     def test_extract_csv_default_cap(self):
         csv_file = self.vault_root / "raw" / "inventory.csv"
         with open(csv_file, "w", newline="", encoding="utf-8") as f:
@@ -236,6 +251,34 @@ class TestTabularRowCaps(unittest.TestCase):
         self.assertNotIn("| App_11 |", content2)
         self.assertIn("[TRUNCATED: showing 10 of 80 data rows]", content2)
 
+    def test_extract_xlsx_stdlib_follows_reordered_sheet_relationships(self):
+        xlsx_file = self.vault_root / "raw" / "regions.xlsx"
+        with zipfile.ZipFile(xlsx_file, "w") as zf:
+            zf.writestr(
+                "xl/workbook.xml",
+                '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                '<sheets><sheet name="West" sheetId="2" r:id="rId5"/>'
+                '<sheet name="East" sheetId="1" r:id="rId3"/></sheets></workbook>',
+            )
+            rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
+            zf.writestr(
+                "xl/_rels/workbook.xml.rels",
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                f'<Relationship Id="rId3" Type="{rel}" Target="worksheets/sheet1.xml"/>'
+                f'<Relationship Id="rId5" Type="{rel}" Target="/xl/worksheets/sheet2.xml"/>'
+                '</Relationships>',
+            )
+            for number, value in [(1, "10"), (2, "20")]:
+                zf.writestr(
+                    f"xl/worksheets/sheet{number}.xml",
+                    f"<worksheet><sheetData><row><c><v>{value}</v></c></row></sheetData></worksheet>",
+                )
+
+        self.assertEqual(
+            extract_source._extract_xlsx_stdlib(xlsx_file),
+            [("West", [["20"]]), ("East", [["10"]])],
+        )
+
     def test_extract_xlsx_stdlib_keeps_columns_after_blank_cells(self):
         xlsx_file = self.vault_root / "raw" / "costs.xlsx"
 
@@ -273,6 +316,49 @@ class TestTabularRowCaps(unittest.TestCase):
         self.assertIn("| Key |" + "  |" * 26 + " Total |", content)
         self.assertNotIn("far", content)
         self.assertIn("[TRUNCATED: showing 100 of more than 100 columns]", content)
+
+    def test_extract_pptx_stdlib_keeps_notes_on_their_slide(self):
+        pptx_file = self.vault_root / "raw" / "deck.pptx"
+        rel_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        with zipfile.ZipFile(pptx_file, "w") as zf:
+            for num in (1, 2, 3):
+                zf.writestr(f"ppt/slides/slide{num}.xml", f"<sld><p><t>Topic {num}</t></p></sld>")
+                # Only slide 3 has notes, so they are stored as notesSlide1.xml.
+                notes_rel = (
+                    f'<Relationship Id="rId2" Type="{rel_ns}/notesSlide" '
+                    'Target="../notesSlides/notesSlide1.xml"/>'
+                )
+                zf.writestr(
+                    f"ppt/slides/_rels/slide{num}.xml.rels",
+                    f'<Relationships><Relationship Id="rId1" Type="{rel_ns}/slideLayout" '
+                    'Target="../slideLayouts/slideLayout1.xml"/>'
+                    f'{notes_rel if num == 3 else ""}</Relationships>',
+                )
+            zf.writestr("ppt/notesSlides/notesSlide1.xml", "<notes><p><t>Ask for budget</t></p></notes>")
+
+        with mock.patch.dict("sys.modules", {"pptx": None}):
+            self.assertTrue(extract_source.extract_pptx(pptx_file, self.vault_root, force=True))
+        slides = (self.vault_root / "raw" / "deck.md").read_text(encoding="utf-8").split("## Slide ")
+        self.assertNotIn("Ask for budget", slides[1])
+        self.assertIn("### Speaker Notes:\n> Ask for budget", slides[3])
+
+    def test_extract_pptx_stdlib_ignores_external_notes_relationship(self):
+        pptx_file = self.vault_root / "raw" / "deck_external_rel.pptx"
+        rel_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        with zipfile.ZipFile(pptx_file, "w") as zf:
+            zf.writestr("ppt/slides/slide1.xml", "<sld><p><t>Slide One</t></p></sld>")
+            zf.writestr(
+                "ppt/slides/_rels/slide1.xml.rels",
+                f'<Relationships><Relationship Id="rId1" Type="{rel_ns}/notesSlide" '
+                'Target="https://example.invalid/notesSlide1.xml" TargetMode="External"/></Relationships>',
+            )
+            zf.writestr("ppt/notesSlides/notesSlide1.xml", "<notes><p><t>Internal note</t></p></notes>")
+
+        with mock.patch.dict("sys.modules", {"pptx": None}):
+            self.assertTrue(extract_source.extract_pptx(pptx_file, self.vault_root, force=True))
+        md = (self.vault_root / "raw" / "deck_external_rel.md").read_text(encoding="utf-8")
+        self.assertIn("Slide One", md)
+        self.assertNotIn("Internal note", md)
 
     def test_process_target_propagates_max_rows(self):
         csv_file = self.vault_root / "raw" / "target_test.csv"
@@ -683,6 +769,37 @@ class TestOoxmlZipSecurity(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(res.returncode, 1)
+
+
+class TestCliStdoutEncoding(unittest.TestCase):
+    """Verifies the CLI survives a stdout that is not UTF-8."""
+
+    def test_cli_scan_completes_with_legacy_stdout_encoding(self):
+        """A raw/ scan must not die on the status glyphs when stdout is cp1252 or cp950."""
+        repo_root = Path(__file__).resolve().parent.parent
+        scripts = (
+            repo_root / "scripts" / "extract_source.py",
+            repo_root / "skills" / "ingest" / "scripts" / "extract_source.py",
+        )
+        for script in scripts:
+            for codepage in ("cp1252", "cp950"):
+                with self.subTest(script=str(script.relative_to(repo_root)), codepage=codepage), \
+                     tempfile.TemporaryDirectory() as tmp_dir:
+                    raw_dir = Path(tmp_dir) / "raw"
+                    raw_dir.mkdir()
+                    for name in ("first", "second"):
+                        (raw_dir / f"{name}.csv").write_text("Service,Owner\nSearch,Ada\n", encoding="utf-8")
+                    # PYTHONIOENCODING wins over PYTHONUTF8, so this reproduces on every CI runner.
+                    res = subprocess.run(
+                        [sys.executable, str(script), "raw", "--vault", tmp_dir],
+                        capture_output=True,
+                        env={**os.environ, "PYTHONIOENCODING": codepage},
+                    )
+                    stderr = res.stderr.decode("utf-8", errors="replace")
+                    self.assertEqual(res.returncode, 0, stderr)
+                    self.assertIn("Total processed/verified: 2 files.", res.stdout.decode("utf-8"))
+                    self.assertTrue((raw_dir / "first.md").exists())
+                    self.assertTrue((raw_dir / "second.md").exists())
 
 
 if __name__ == "__main__":
