@@ -233,6 +233,25 @@ class TestTabularRowCaps(unittest.TestCase):
             "| City, region | Cost |\n| --- | --- |\n| Paris, FR | 7 |", content
         )
 
+    def test_extract_csv_skips_only_leading_blank_lines(self):
+        csv_file = self.vault_root / "raw" / "cities.csv"
+        csv_file.write_bytes(b"\r\n\r\nCity,Count\r\nTaipei,17\r\n\r\nTainan,12\r\n")
+
+        self.assertTrue(extract_source.extract_csv(csv_file, self.vault_root))
+        content = csv_file.with_suffix(".md").read_text(encoding="utf-8")
+        self.assertIn("row_count: 4\ncol_count: 2", content)
+        self.assertIn(
+            "| City | Count |\n| --- | --- |\n| Taipei | 17 |\n|  |  |\n| Tainan | 12 |",
+            content,
+        )
+
+    def test_extract_csv_only_blank_lines_is_empty(self):
+        csv_file = self.vault_root / "raw" / "empty.csv"
+        csv_file.write_bytes(b"\n\n")
+
+        self.assertFalse(extract_source.extract_csv(csv_file, self.vault_root))
+        self.assertFalse(csv_file.with_suffix(".md").exists())
+
     def test_extract_csv_default_cap(self):
         csv_file = self.vault_root / "raw" / "inventory.csv"
         with open(csv_file, "w", newline="", encoding="utf-8") as f:

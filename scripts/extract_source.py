@@ -1265,6 +1265,9 @@ def extract_csv(
         with open(file_path, "r", encoding="utf-8-sig", errors="ignore") as f:
             reader = csv.reader(f)
             for row in reader:
+                # A blank line before the header would give the entire table zero columns.
+                if not rows and not row:
+                    continue
                 rows.append(
                     [
                         str(c).strip().replace("\n", " ").replace("|", "\\|")
