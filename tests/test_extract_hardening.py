@@ -219,6 +219,54 @@ class TestTabularRowCaps(unittest.TestCase):
             content,
         )
 
+    def test_pptx_grouped_shapes_are_extracted_in_slide_order(self):
+        from types import ModuleType, SimpleNamespace
+
+        pptx_file = self.vault_root / "raw" / "diagram.pptx"
+        with zipfile.ZipFile(pptx_file, "w") as zf:
+            zf.writestr("ppt/slides/slide1.xml", "<sld><p><t>Slide 1</t></p></sld>")
+
+        def shape(**attrs):
+            return SimpleNamespace(
+                **{"has_text_frame": False, "has_table": False, "shape_type": None, **attrs}
+            )
+
+        def text(value):
+            return shape(has_text_frame=True, text_frame=SimpleNamespace(text=value))
+
+        row = SimpleNamespace(cells=[SimpleNamespace(text="Region")])
+        table = shape(has_table=True, table=SimpleNamespace(rows=[row]))
+
+        class _Shapes(list):
+            title = None
+
+        nested = shape(shapes=[text("In nested group"), table])
+        group = shape(shapes=[text("In group"), nested, text("After nested group")])
+        slide = SimpleNamespace(
+            shapes=_Shapes([text("Before"), group, text("After")]), has_notes_slide=False
+        )
+
+        fake_pptx = ModuleType("pptx")
+        fake_pptx.Presentation = lambda _path: SimpleNamespace(slides=[slide])
+        fake_shapes = ModuleType("pptx.enum.shapes")
+        fake_shapes.MSO_SHAPE_TYPE = SimpleNamespace(PLACEHOLDER=14)
+        with mock.patch.dict(
+            "sys.modules",
+            {
+                "pptx": fake_pptx,
+                "pptx.enum": ModuleType("pptx.enum"),
+                "pptx.enum.shapes": fake_shapes,
+            },
+        ):
+            ok = extract_source.extract_pptx(pptx_file, self.vault_root, force=True)
+        self.assertTrue(ok)
+        content = (self.vault_root / "raw" / "diagram.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "- Before\n- In group\n- In nested group\n- After nested group\n- After\n",
+            content,
+        )
+        self.assertIn("### Tables:\n| Region |\n| --- |\n", content)
+
     def test_extract_csv_bom_before_quoted_header(self):
         csv_file = self.vault_root / "raw" / "regions.csv"
         csv_file.write_bytes(

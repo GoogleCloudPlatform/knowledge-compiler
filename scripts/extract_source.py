@@ -744,6 +744,15 @@ def is_source_cached(
     return False
 
 
+def _iter_pptx_shapes(shapes):
+    """Yield shapes in slide order, replacing each group with the shapes inside it."""
+    for shape in shapes:
+        if hasattr(shape, "shapes"):
+            yield from _iter_pptx_shapes(shape.shapes)
+        else:
+            yield shape
+
+
 def extract_pptx(file_path: Path, vault_root: Path, force: bool = False):
     """Extracts text, tables, speaker notes, and media from PPTX."""
     if not validate_safe_ooxml_zip(file_path):
@@ -828,7 +837,7 @@ def extract_pptx(file_path: Path, vault_root: Path, force: bool = False):
             body_texts = []
             tables = []
 
-            for shape in slide.shapes:
+            for shape in _iter_pptx_shapes(slide.shapes):
                 if shape.has_text_frame:
                     txt = shape.text_frame.text.strip()
                     if not txt:
