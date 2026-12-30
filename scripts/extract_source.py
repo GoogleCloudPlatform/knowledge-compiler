@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import argparse
 import csv
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 from html.parser import HTMLParser
 import ipaddress
@@ -489,6 +489,51 @@ def _extract_docx_stdlib(file_path: Path) -> tuple[list[str], list[str]]:
     return paragraphs, tables
 
 
+# Built-in number formats that show a date or time. Files name them by id only.
+_XLSX_DATE_FORMAT_IDS = {*range(14, 23), *range(45, 48)}
+# Parts of a format code that are not date letters: quoted text, escaped or padding
+# characters, and [Red] or [$USD], but not elapsed time such as [h].
+_XLSX_FORMAT_LITERALS = re.compile(r'"[^"]*"|[\\_*].|\[(?!(?:h+|m+|s+)\])[^\]]*\]', re.IGNORECASE)
+
+
+def _xlsx_date_styles(z: zipfile.ZipFile, names: set[str]) -> dict[str, bool]:
+    """Map the cell styles that show a date or time to whether it is elapsed time."""
+    if "xl/styles.xml" not in names:
+        return {}
+    codes: dict[str, str] = {}
+    cell_formats: list[str] = []
+    for el in _safe_parse_xml(_read_member_bytes(z, "xl/styles.xml")):
+        if _xml_local_name(el.tag) == "numFmts":
+            codes = {fmt.get("numFmtId", ""): fmt.get("formatCode", "") for fmt in el}
+        elif _xml_local_name(el.tag) == "cellXfs":
+            cell_formats = [xf.get("numFmtId", "0") for xf in el]
+
+    styles = {}
+    for index, fmt_id in enumerate(cell_formats):
+        if fmt_id in codes:
+            code = _XLSX_FORMAT_LITERALS.sub("", codes[fmt_id]).split(";")[0].lower()
+            if re.search("[dhmsy]", code):
+                styles[str(index)] = "[" in code
+        elif fmt_id.isdigit() and int(fmt_id) in _XLSX_DATE_FORMAT_IDS:
+            styles[str(index)] = fmt_id == "46"
+    return styles
+
+
+def _xlsx_date_text(serial: str, elapsed: bool, epoch: datetime) -> str:
+    """Write a date serial number as openpyxl does; keep it if it is not a valid date."""
+    try:
+        span = timedelta(milliseconds=round(float(serial) * 86_400_000))
+        if elapsed:
+            return str(span)
+        if span < timedelta(days=1):
+            return str((datetime.min + span).time())
+        if epoch.year < 1900 and span < timedelta(days=60):
+            span += timedelta(days=1)  # Excel counts a 29 February 1900.
+        return str(epoch + span)
+    except (ValueError, OverflowError):
+        return serial
+
+
 def _xlsx_worksheets(z: zipfile.ZipFile, names: set[str]) -> list[tuple[str, str]]:
     """Pair tab names with their worksheet parts in workbook order."""
     sheets = []
@@ -545,6 +590,16 @@ def _extract_xlsx_stdlib(file_path: Path) -> list[tuple[str, list[list[str]]]]:
                     ]
                     shared_strings.append("".join(parts))
 
+        date_styles = _xlsx_date_styles(z, names)
+        epoch = datetime(1899, 12, 30)
+        if "xl/workbook.xml" in names:
+            workbook = _safe_parse_xml(_read_member_bytes(z, "xl/workbook.xml"))
+            if any(
+                _xml_local_name(el.tag) == "workbookPr" and el.get("date1904") in ("1", "true")
+                for el in workbook
+            ):
+                epoch = datetime(1904, 1, 1)
+
         for s_title, ws_path in _xlsx_worksheets(z, names):
             ws_root = _safe_parse_xml(_read_member_bytes(z, ws_path))
             rows: list[list[str]] = []
@@ -584,7 +639,12 @@ def _extract_xlsx_stdlib(file_path: Path) -> list[tuple[str, list[list[str]]]]:
                             ]
                             row_vals.append("".join(t_runs))
                         elif v_el is not None and v_el.text:
-                            row_vals.append(v_el.text.strip())
+                            value = v_el.text.strip()
+                            if c_type == "b":
+                                value = {"1": "True", "0": "False"}.get(value, value)
+                            elif c_type in ("", "n") and c.get("s") in date_styles:
+                                value = _xlsx_date_text(value, date_styles[c.get("s", "")], epoch)
+                            row_vals.append(value)
                         else:
                             row_vals.append("")
                     if any(row_vals):

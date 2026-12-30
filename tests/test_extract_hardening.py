@@ -34,6 +34,7 @@ import tempfile
 import unittest
 from unittest import mock
 import urllib.error
+from xml.sax.saxutils import quoteattr
 import zipfile
 
 # Ensure scripts directory is on sys.path for hermetic execution in 1P and 3P
@@ -392,6 +393,94 @@ class TestTabularRowCaps(unittest.TestCase):
         self.assertIn("| Key |" + "  |" * 26 + " Total |", content)
         self.assertNotIn("far", content)
         self.assertIn("[TRUNCATED: showing 100 of more than 100 columns]", content)
+
+    def test_extract_xlsx_stdlib_shows_dates_instead_of_serial_numbers(self):
+        xlsx_file = self.vault_root / "raw" / "renewals.xlsx"
+        # Cells point at these by position; 14 and 46 are built in, the rest are custom.
+        formats = {
+            "164": "yyyy\\-mm\\-dd;@",
+            "165": "[$-409]d mmm yyyy h:mm",
+            "166": "h:mm AM/PM",
+            "167": '#,##0 "days"',
+            "168": "[$USD] #,##0.00_);[Red](#,##0.00)",
+            "169": "[h]:mm",
+        }
+        style_ids = ["0", "14", "46", *formats]
+
+        def extract(cells, workbook_pr=""):
+            xml = "".join(
+                f'<c r="{chr(65 + i)}1" {attrs}><v>{val}</v></c>'
+                for i, (attrs, val) in enumerate(cells)
+            )
+            with zipfile.ZipFile(xlsx_file, "w") as zf:
+                zf.writestr("xl/workbook.xml", f"<workbook>{workbook_pr}</workbook>")
+                zf.writestr(
+                    "xl/styles.xml",
+                    "<styleSheet><numFmts>"
+                    + "".join(
+                        f"<numFmt numFmtId={quoteattr(i)} formatCode={quoteattr(code)}/>"
+                        for i, code in formats.items()
+                    )
+                    + '</numFmts><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs><cellXfs>'
+                    + "".join(f'<xf numFmtId="{i}"/>' for i in style_ids)
+                    + '</cellXfs><dxfs><dxf><numFmt numFmtId="167" formatCode="d"/></dxf></dxfs>'
+                    "</styleSheet>",
+                )
+                zf.writestr(
+                    "xl/worksheets/sheet1.xml",
+                    f"<worksheet><sheetData><row>{xml}</row></sheetData></worksheet>",
+                )
+            return extract_source._extract_xlsx_stdlib(xlsx_file)[0][1][0]
+
+        self.assertEqual(
+            extract(
+                [
+                    ('s="1"', "46477"),
+                    ('s="3" t="n"', "46387"),
+                    ('s="4"', "46477.75"),
+                    ('s="5"', "0.5"),
+                    ('s="2"', "1.5"),
+                    ('s="8"', "1.5"),
+                ]
+            ),
+            [
+                "2027-03-31 00:00:00",
+                "2026-12-31 00:00:00",
+                "2027-03-31 18:00:00",
+                "12:00:00",
+                "1 day, 12:00:00",
+                "1 day, 12:00:00",
+            ],
+        )
+        # Amounts, day counts and unstyled numbers are not dates; neither is text.
+        self.assertEqual(
+            extract(
+                [('s="7"', "48000"), ('s="6"', "90"), ('s="0"', "46477"), ("", "46477"),
+                 ('s="1" t="str"', "46477"), ('s="99"', "46477")]
+            ),
+            ["48000", "90", "46477", "46477", "46477", "46477"],
+        )
+        # Excel's calendar has a 29 February 1900, and no dates before 1900 or after 9999.
+        self.assertEqual(
+            extract([('s="1"', v) for v in ("1", "59", "61", "-1", "9999999")]),
+            ["1900-01-01 00:00:00", "1900-02-28 00:00:00", "1900-03-01 00:00:00", "-1", "9999999"],
+        )
+        # Workbooks from older Excel for Mac count from 1904.
+        self.assertEqual(
+            extract([('s="1"', "45015")], '<workbookPr date1904="1"/>'), ["2027-03-31 00:00:00"]
+        )
+
+    def test_extract_xlsx_stdlib_shows_booleans_as_words(self):
+        xlsx_file = self.vault_root / "raw" / "flags.xlsx"
+        with zipfile.ZipFile(xlsx_file, "w") as zf:
+            zf.writestr(
+                "xl/worksheets/sheet1.xml",
+                '<worksheet><sheetData><row><c t="b"><v>1</v></c><c t="b"><v>0</v></c>'
+                "<c><v>1</v></c></row></sheetData></worksheet>",
+            )
+        self.assertEqual(
+            extract_source._extract_xlsx_stdlib(xlsx_file), [("Sheet1", [["True", "False", "1"]])]
+        )
 
     def test_extract_pptx_stdlib_keeps_notes_on_their_slide(self):
         pptx_file = self.vault_root / "raw" / "deck.pptx"
