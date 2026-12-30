@@ -355,6 +355,29 @@ class TestTabularRowCaps(unittest.TestCase):
             [("West", [["20"]]), ("East", [["10"]])],
         )
 
+    def test_extract_xlsx_stdlib_excludes_phonetic_guides(self):
+        path = self.vault_root / "raw" / "cities.xlsx"
+        ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+        with zipfile.ZipFile(path, "w") as zf:
+            zf.writestr(
+                "xl/sharedStrings.xml",
+                f'<sst xmlns="{ns}"><si><t>東京</t>'
+                '<rPh sb="0" eb="2"><t>トウキョウ</t></rPh></si></sst>',
+            )
+            zf.writestr(
+                "xl/worksheets/sheet1.xml",
+                f'<worksheet xmlns="{ns}"><sheetData><row>'
+                '<c t="s"><v>0</v></c>'
+                '<c t="inlineStr"><is><r><t>大</t></r><r><t>阪</t></r>'
+                '<rPh sb="0" eb="2"><t>オオサカ</t></rPh></is></c>'
+                '</row></sheetData></worksheet>',
+            )
+
+        self.assertEqual(
+            extract_source._extract_xlsx_stdlib(path),
+            [("Sheet1", [["東京", "大阪"]])],
+        )
+
     def test_extract_xlsx_stdlib_keeps_columns_after_blank_cells(self):
         xlsx_file = self.vault_root / "raw" / "costs.xlsx"
 

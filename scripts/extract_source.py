@@ -525,6 +525,17 @@ def _xlsx_worksheets(z: zipfile.ZipFile, names: set[str]) -> list[tuple[str, str
     ]
 
 
+def _xlsx_string(item: ET.Element) -> str:
+    """Read plain text and rich-text runs, excluding phonetic guides (rPh)."""
+    return "".join(
+        t.text or ""
+        for child in item
+        if _xml_local_name(child.tag) in ("t", "r")
+        for t in child.iter()
+        if _xml_local_name(t.tag) == "t"
+    )
+
+
 def _extract_xlsx_stdlib(file_path: Path) -> list[tuple[str, list[list[str]]]]:
     """Zero-dependency stdlib zipfile + ElementTree XLSX extractor for stock Linux Python."""
     if not validate_safe_ooxml_zip(file_path):
@@ -538,12 +549,7 @@ def _extract_xlsx_stdlib(file_path: Path) -> list[tuple[str, list[list[str]]]]:
             ss_root = _safe_parse_xml(_read_member_bytes(z, "xl/sharedStrings.xml"))
             for si in ss_root:
                 if _xml_local_name(si.tag) == "si":
-                    parts = [
-                        t.text
-                        for t in si.iter()
-                        if _xml_local_name(t.tag) == "t" and t.text
-                    ]
-                    shared_strings.append("".join(parts))
+                    shared_strings.append(_xlsx_string(si))
 
         for s_title, ws_path in _xlsx_worksheets(z, names):
             ws_root = _safe_parse_xml(_read_member_bytes(z, ws_path))
@@ -577,12 +583,8 @@ def _extract_xlsx_stdlib(file_path: Path) -> list[tuple[str, list[list[str]]]]:
                             except Exception:
                                 row_vals.append(v_el.text or "")
                         elif c_type == "inlineStr":
-                            t_runs = [
-                                t.text
-                                for t in c.iter()
-                                if _xml_local_name(t.tag) == "t" and t.text
-                            ]
-                            row_vals.append("".join(t_runs))
+                            inline = c.find("{*}is")
+                            row_vals.append(_xlsx_string(inline) if inline is not None else "")
                         elif v_el is not None and v_el.text:
                             row_vals.append(v_el.text.strip())
                         else:
