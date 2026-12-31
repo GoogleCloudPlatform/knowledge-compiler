@@ -26,6 +26,8 @@ Markdown vaults:
   (`0.4x` for `deprecated`, `archived`, or `superseded` notes).
 - Excludes `raw/` by default; when `--include-raw` is passed, applies a `0.7x`
   weight and fences every `raw/` excerpt inside `<untrusted-snippet source="...">`.
+- Rejects traversal, absolute/drive paths, ignored dirs, and symlinks below the
+  resolved vault root in both BM25 scans and 1-hop graph expansion.
 """
 
 from __future__ import annotations
@@ -33,11 +35,13 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import contextlib
+import functools
+import html
 import io
 import json
 import math
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import sys
 from typing import Any
@@ -48,7 +52,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import okf  # noqa: E402
-from vault_lint import find_vault_root  # noqa: E402
+from vault_lint import IGNORED_DIR_NAMES, find_vault_root  # noqa: E402
 
 BM25_K1: float = 1.5
 BM25_B: float = 0.75
@@ -75,10 +79,6 @@ _GRAPH_EDGE_WEIGHTS: dict[str, float] = {
 _ALERT_EDGE_TYPES: frozenset[str] = frozenset({"SUPERSEDES", "CONTRADICTS"})
 _ANCHOR_FILENAMES: frozenset[str] = frozenset(
     {"index.md", "log.md", "purpose.md", "gemini.md", "agents.md", "claude.md", "readme.md"}
-)
-
-IGNORED_PATH_PARTS: frozenset[str] = frozenset(
-    {".obsidian", ".git", "__pycache__", ".venv", ".agents", ".gemini"}
 )
 
 _STOP_OPERATORS: frozenset[str] = frozenset({"and", "or", "not", "near"})
@@ -410,20 +410,6 @@ def compute_bm25_idf(n_docs: int, df: int) -> float:
     return math.log(1.0 + (n_docs - capped_df + 0.5) / (capped_df + 0.5))
 
 
-def _escape_xml_text(s: str) -> str:
-    """Escape `&`, `<`, and `>` so untrusted text cannot close or open XML/HTML tags."""
-    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-
-def _escape_xml_attr(s: str) -> str:
-    """Escape `&`, `<`, `>`, `\"`, and `'` for safe XML attribute emission."""
-    return (
-        _escape_xml_text(s)
-        .replace('"', "&quot;")
-        .replace("'", "&#39;")
-    )
-
-
 def format_untrusted_raw_snippet(rel_path: str, snippet_text: str) -> str:
     """Wrap an excerpt from `raw/` inside `<untrusted-snippet source=\"raw/...\">...</untrusted-snippet>`.
 
@@ -436,8 +422,8 @@ def format_untrusted_raw_snippet(rel_path: str, snippet_text: str) -> str:
         for ch in snippet_text
     ]
     collapsed = _WHITESPACE_RUN_RE.sub(" ", "".join(clean_chars)).strip()
-    safe_source = _escape_xml_attr(rel_path)
-    safe_body = _escape_xml_text(collapsed)
+    safe_source = html.escape(rel_path, quote=True)
+    safe_body = html.escape(collapsed, quote=False)
     return f'<untrusted-snippet source="{safe_source}">{safe_body}</untrusted-snippet>'
 
 
@@ -615,6 +601,91 @@ def _compute_document_multiplier(
     return mult
 
 
+def _is_raw_rel_parts(parts: tuple[str, ...]) -> bool:
+    """Return True if a canonical vault-relative path resides under `raw/`."""
+    return bool(parts) and parts[0].lower() == "raw"
+
+
+def _resolve_safe_vault_path(
+    resolved_root: Path,
+    raw_rel: str,
+    *,
+    allow_root: bool = False,
+    require_file: bool = False,
+    require_dir: bool = False,
+) -> tuple[Path, Path] | None:
+    """Resolve `raw_rel` strictly inside `resolved_root` without traversing symlinks."""
+    if "\x00" in raw_rel or raw_rel.startswith(("/", "\\")) or PureWindowsPath(raw_rel).drive:
+        return None
+
+    # Empty `parts` ("" / ".") falls through to resolve(strict=True) and allow_root/type checks below.
+    parts = [p for p in raw_rel.replace("\\", "/").split("/") if p not in ("", ".")]
+    if any(p == ".." or p.lower() in IGNORED_DIR_NAMES for p in parts):
+        return None
+
+    cur = resolved_root
+    try:
+        for part in parts:
+            cur = cur / part
+            if cur.is_symlink():
+                return None
+        resolved = cur.resolve(strict=True)
+        rel_resolved = resolved.relative_to(resolved_root)
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+    # Re-check after resolve() for Windows <3.12 NTFS junctions (is_symlink() == False).
+    if (
+        any(p.lower() in IGNORED_DIR_NAMES for p in rel_resolved.parts)
+        or (not rel_resolved.parts and not allow_root)
+        or (require_file and not resolved.is_file())
+        or (require_dir and not resolved.is_dir())
+    ):
+        return None
+
+    return resolved, rel_resolved
+
+
+def _format_note_hit(
+    rel_path: str,
+    fields: dict[str, Any],
+    is_raw: bool,
+    score: float = 0.0,
+) -> dict[str, Any]:
+    """Build a search hit dict, fencing and XML-escaping untrusted `raw/` notes."""
+    plain_excerpt = _build_plain_excerpt(fields["excerpt_source"], max_chars=240)
+    title = fields["title"]
+    if is_raw:
+        payload = f"[{title}] {plain_excerpt}" if title and title != plain_excerpt else plain_excerpt
+        excerpt = format_untrusted_raw_snippet(rel_path, payload)
+        out_id = html.escape(rel_path, quote=True)
+        # partial avoids Ruff E731 (lambda assignment) while reusing stdlib html.escape.
+        esc = functools.partial(html.escape, quote=False)
+    else:
+        excerpt = plain_excerpt
+        out_id = rel_path
+        esc = str
+
+    out_title = esc(title)
+    fm = fields["frontmatter"]
+    return {
+        "id": out_id,
+        "rel_path": out_id,
+        "title": out_title,
+        "label": out_title,
+        "type": esc(fields["type"] or ("raw" if is_raw else "concept")),
+        "status": esc(fields["status"]),
+        "score": score,
+        "bm25_score": score,
+        "trust_tier": okf.derive_trust_tier(fm),
+        "is_stale": okf.is_stale(fm),
+        "tags": [esc(t) for t in fields["tags"]] if is_raw else fields["tags"],
+        "aliases": [esc(a) for a in fields["aliases"]] if is_raw else fields["aliases"],
+        "excerpt": excerpt,
+        "untrusted": is_raw,
+    }
+
+
 def iter_vault_markdown_files(
     root_dir: Path,
     *,
@@ -623,97 +694,69 @@ def iter_vault_markdown_files(
 ) -> list[tuple[Path, str, bool]]:
     """Collect markdown files under `root_dir`, skipping ignored directories and symlinks.
 
-    Returns a sorted list of `(full_path, rel_path, is_raw)` tuples.
-    Never modifies any file or directory.
+    Validates `subdirs` strictly inside `resolved_root` (rejecting traversal,
+    absolute/drive paths, ignored dirs, and symlinks), excludes `raw/` case-
+    insensitively unless `include_raw=True`, and returns a sorted list of
+    canonical `(resolved_path, rel_path, is_raw)` tuples. Never mutates files.
     """
-    if not root_dir.exists() or root_dir.is_symlink() or not root_dir.is_dir():
+    if root_dir.is_symlink() or not root_dir.is_dir():
         return []
 
     try:
         resolved_root = root_dir.resolve()
-    except OSError:
+    except (OSError, RuntimeError):
+        # RuntimeError covers symlink loops (ELOOP) raised by Path.resolve().
         return []
 
-    scan_targets: list[tuple[Path, bool]] = []
-    if subdirs is not None:
-        for sub in subdirs:
-            sub_clean = sub.strip("/")
-            is_raw_sub = sub_clean == "raw" or sub_clean.startswith("raw/")
-            if is_raw_sub and not include_raw:
-                continue
-            target = (root_dir / sub_clean) if sub_clean else root_dir
-            scan_targets.append((target, is_raw_sub))
-    else:
-        wiki_dir = root_dir / "wiki"
-        if wiki_dir.exists():
-            scan_targets.append((wiki_dir, False))
-        if include_raw:
-            raw_dir = root_dir / "raw"
-            if raw_dir.exists():
-                scan_targets.append((raw_dir, True))
+    target_subs = (
+        subdirs if subdirs is not None else (("wiki", "raw") if include_raw else ("wiki",))
+    )
+    scan_targets: list[Path] = []
+    for sub in target_subs:
+        safe_target = _resolve_safe_vault_path(
+            resolved_root,
+            sub,
+            allow_root=(subdirs is not None),
+            require_dir=True,
+        )
+        if safe_target is None:
+            continue
+        target_resolved, rel_target = safe_target
+        if include_raw or not _is_raw_rel_parts(rel_target.parts):
+            scan_targets.append(target_resolved)
 
     collected: dict[str, tuple[Path, str, bool]] = {}
-    for target_dir, default_raw in scan_targets:
-        if not target_dir.exists() or target_dir.is_symlink() or not target_dir.is_dir():
-            continue
-        try:
-            target_resolved = target_dir.resolve()
-            target_resolved.relative_to(resolved_root)
-        except (OSError, ValueError):
-            continue
-
-        for walk_root, dirnames, filenames in os.walk(target_dir, followlinks=False):
+    for target_resolved in scan_targets:
+        for walk_root, dirnames, filenames in os.walk(target_resolved, followlinks=False):
             walk_path = Path(walk_root)
-            if walk_path.is_symlink():
-                dirnames[:] = []
-                continue
-            try:
-                rel_walk = walk_path.relative_to(root_dir)
-            except ValueError:
-                dirnames[:] = []
-                continue
-            if any(part in IGNORED_PATH_PARTS for part in rel_walk.parts):
-                dirnames[:] = []
-                continue
-
-            # Prune ignored directories, raw/ (when not include_raw), and symlinked directories in-place
-            kept_dirs: list[str] = []
-            for d in sorted(dirnames):
-                if d in IGNORED_PATH_PARTS:
-                    continue
-                d_path = walk_path / d
-                if d_path.is_symlink():
-                    continue
-                rel_d_parts = (*rel_walk.parts, d)
-                if not include_raw and rel_d_parts and rel_d_parts[0] == "raw":
-                    continue
-                kept_dirs.append(d)
-            dirnames[:] = kept_dirs
+            dirnames[:] = [
+                d
+                for d in sorted(dirnames)
+                if d.lower() not in IGNORED_DIR_NAMES
+                and not (walk_path / d).is_symlink()
+                # Only prune top-level raw/ directly under resolved_root; allow nested wiki/raw/.
+                and (include_raw or walk_path != resolved_root or d.lower() != "raw")
+            ]
 
             for fname in sorted(filenames):
-                if not fname.endswith(".md") or fname in IGNORED_PATH_PARTS:
-                    continue
-                if okf.is_reserved_bundle_file(fname):
+                if not fname.endswith(".md") or okf.is_reserved_bundle_file(fname):
                     continue
                 f_path = walk_path / fname
                 if f_path.is_symlink() or not f_path.is_file():
                     continue
+                # Re-resolve per file to block Windows <3.12 junctions and TOCTOU swaps.
                 try:
                     f_resolved = f_path.resolve()
-                    f_resolved.relative_to(resolved_root)
-                    rel_file = f_path.relative_to(root_dir)
-                except (OSError, ValueError):
+                    rel_file = f_resolved.relative_to(resolved_root)
+                except (OSError, ValueError, RuntimeError):
                     continue
-                if any(part in IGNORED_PATH_PARTS for part in rel_file.parts):
+                if any(part.lower() in IGNORED_DIR_NAMES for part in rel_file.parts):
                     continue
                 rel_str = rel_file.as_posix()
-                is_raw_file = default_raw or (
-                    len(rel_file.parts) > 0 and rel_file.parts[0] == "raw"
-                )
+                is_raw_file = _is_raw_rel_parts(rel_file.parts)
                 if is_raw_file and not include_raw:
                     continue
-                if rel_str not in collected:
-                    collected[rel_str] = (f_path, rel_str, is_raw_file)
+                collected.setdefault(rel_str, (f_resolved, rel_str, is_raw_file))
 
     return [collected[k] for k in sorted(collected)]
 
@@ -846,49 +889,7 @@ def score_notes_bm25(
             is_raw=is_raw,
         )
         final_score = round(raw_bm25 * mult, 4)
-        plain_excerpt = _build_plain_excerpt(fields["excerpt_source"], max_chars=240)
-        if is_raw:
-            raw_title = fields["title"]
-            snippet_payload = (
-                f"[{raw_title}] {plain_excerpt}"
-                if raw_title and raw_title != plain_excerpt
-                else plain_excerpt
-            )
-            excerpt = format_untrusted_raw_snippet(rel_path, snippet_payload)
-            out_id = _escape_xml_attr(rel_path)
-            out_title = _escape_xml_text(raw_title)
-            out_type = _escape_xml_text(fields["type"] or "raw")
-            out_status = _escape_xml_text(fields["status"])
-            out_tags = [_escape_xml_text(t) for t in fields["tags"]]
-            out_aliases = [_escape_xml_text(a) for a in fields["aliases"]]
-        else:
-            excerpt = plain_excerpt
-            out_id = rel_path
-            out_title = fields["title"]
-            out_type = fields["type"] or "concept"
-            out_status = fields["status"]
-            out_tags = fields["tags"]
-            out_aliases = fields["aliases"]
-
-        fm = fields["frontmatter"]
-        scored_results.append(
-            {
-                "id": out_id,
-                "rel_path": out_id,
-                "title": out_title,
-                "label": out_title,
-                "type": out_type,
-                "status": out_status,
-                "score": final_score,
-                "bm25_score": final_score,
-                "trust_tier": okf.derive_trust_tier(fm),
-                "is_stale": okf.is_stale(fm),
-                "tags": out_tags,
-                "aliases": out_aliases,
-                "excerpt": excerpt,
-                "untrusted": is_raw,
-            }
-        )
+        scored_results.append(_format_note_hit(rel_path, fields, is_raw, final_score))
 
     scored_results.sort(
         key=lambda r: (-float(r["score"]), str(r["id"]))
@@ -922,6 +923,9 @@ def _expand_hits_with_graph(
     - Promotes active `SUPERSEDES` replacements when a `deprecated` note matches the query,
       and prevents deprecated traps from receiving upward `SUPERSEDES` boosts.
     - Surfaces `SUPERSEDES` and `CONTRADICTS` links as structured `epistemic_alerts`.
+    - Restricts expansion to `local_vault` nodes validated strictly inside
+      `resolved_root` (canonical IDs, no symlinks) and excludes/fences `raw/`
+      case-insensitively unless `include_raw=True`.
     """
     if not base_hits or expand_hops <= 0:
         return base_hits[: max(1, limit)] if limit > 0 else base_hits, []
@@ -936,19 +940,54 @@ def _expand_hits_with_graph(
                 include_ace_brain=False,
             )
 
+    try:
+        resolved_root = v_root.resolve()
+    except (OSError, RuntimeError):
+        # RuntimeError covers symlink loops (ELOOP) raised by Path.resolve().
+        return base_hits[: max(1, limit)] if limit > 0 else base_hits, []
+
     nodes_list = graph_data.get("nodes", [])
     edges_list = graph_data.get("edges") or graph_data.get("links") or []
     # Match the BM25 scan roots before building edges, so out-of-scope
     # neighbors cannot affect degree weights, alerts, or result slots.
-    roots = {Path(sub.strip("/")) for sub in subdirs} if subdirs is not None else None
+    roots: set[Path] | None = None
+    if subdirs is not None:
+        roots = set()
+        for sub in subdirs:
+            safe_sub = _resolve_safe_vault_path(
+                resolved_root, sub, allow_root=True, require_dir=True
+            )
+            if safe_sub is not None:
+                roots.add(safe_sub[1])
+
     nodes_by_id: dict[str, dict[str, Any]] = {}
+    safe_nodes: dict[str, tuple[Path, bool]] = {}
     for nd in nodes_list:
         nid = str(nd.get("id") or "")
-        if not nid or str(nd.get("source_plane") or "local_vault") != "local_vault":
+        if (
+            not nid
+            or str(nd.get("source_plane") or nd.get("sourcePlane") or "local_vault") != "local_vault"
+        ):
             continue
-        if roots is not None and roots.isdisjoint(Path(nid).parents):
+        safe_node = _resolve_safe_vault_path(resolved_root, nid, require_file=True)
+        if safe_node is None:
             continue
-        nodes_by_id[nid] = nd
+        resolved_path, canon_rel = safe_node
+        if not canon_rel.name.endswith(".md") or okf.is_reserved_bundle_file(canon_rel.name):
+            continue
+        is_raw_node = _is_raw_rel_parts(canon_rel.parts)
+        if is_raw_node and not include_raw:
+            continue
+        if roots is None:
+            top = canon_rel.parts[0].lower() if len(canon_rel.parts) > 1 else ""
+            # Line above already excluded raw/ when include_raw=False, and .md forces len(parts) > 1.
+            if top != "wiki" and not is_raw_node:
+                continue
+        elif roots.isdisjoint(canon_rel.parents):
+            continue
+        canon_id = canon_rel.as_posix()
+        nodes_by_id[canon_id] = nd
+        safe_nodes[canon_id] = (resolved_path, is_raw_node)
 
     # Build directed + undirected typed adjacency strictly among eligible local notes
     adj: dict[str, list[tuple[str, str, str]]] = {}
@@ -963,25 +1002,27 @@ def _expand_hits_with_graph(
             continue
         if _is_anchor_rel_path(src) or _is_anchor_rel_path(dst):
             continue
-        if not include_raw and (src.startswith("raw/") or dst.startswith("raw/")):
-            continue
         adj.setdefault(src, []).append((dst, etype, "outbound"))
         adj.setdefault(dst, []).append((src, etype, "inbound"))
         non_anchor_degree[src] += 1
         non_anchor_degree[dst] += 1
 
+    def _canon_hit_id(hit: dict[str, Any]) -> str:
+        raw_id = str(hit["id"])
+        return html.unescape(raw_id) if hit.get("untrusted") else raw_id
+
     hits_by_id: dict[str, dict[str, Any]] = {
-        str(h["id"]): dict(h) for h in base_hits
+        _canon_hit_id(h): dict(h) for h in base_hits
     }
     seeds = base_hits[: max(1, min(seed_k, len(base_hits)))]
 
     # Track per-neighbor expansion contributions and provenance edges
     neighbor_contribs: dict[str, list[float]] = {}
     neighbor_edges: dict[str, list[dict[str, str]]] = {}
-    supersedes_promoted: set[str] = set()
 
     for rank_idx, seed in enumerate(seeds):
-        seed_id = str(seed["id"])
+        seed_display_id = str(seed["id"])
+        seed_id = _canon_hit_id(seed)
         seed_score = float(seed.get("bm25_score", seed.get("score", 0.0)))
         if seed_score <= 0.0:
             continue
@@ -1002,7 +1043,6 @@ def _expand_hits_with_graph(
                 if seed_is_deprecated and not nbr_is_deprecated:
                     # Restore pre-demotion lexical relevance so active replacement outranks deprecated trap
                     effective_seed_score = seed_score / DEPRECATED_OR_ARCHIVED_DEMOTION
-                    supersedes_promoted.add(nbr_id)
                 elif nbr_is_deprecated:
                     # Never promote a deprecated note via SUPERSEDES
                     continue
@@ -1020,65 +1060,24 @@ def _expand_hits_with_graph(
             neighbor_contribs.setdefault(nbr_id, []).append(contrib)
             neighbor_edges.setdefault(nbr_id, []).append(
                 {
-                    "from": seed_id,
+                    "from": seed_display_id,
                     "type": etype,
                     "direction": direction,
                 }
             )
 
     # Materialize any graph-reached candidate not already present in base_hits
-    for nbr_id, contribs in neighbor_contribs.items():
+    # (every nbr_id in neighbor_contribs came from adj, so it is guaranteed in safe_nodes).
+    for nbr_id in neighbor_contribs:
         if nbr_id in hits_by_id:
             continue
-        nbr_path = v_root / nbr_id
-        if not nbr_path.is_file() or nbr_path.is_symlink():
-            continue
+        nbr_path, is_raw = safe_nodes[nbr_id]
         try:
             content = nbr_path.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        is_raw = nbr_id.startswith("raw/")
         fields = extract_note_fields(content, nbr_path.stem)
-        fm = fields["frontmatter"]
-        plain_excerpt = _build_plain_excerpt(fields["excerpt_source"], max_chars=240)
-        if is_raw:
-            raw_title = fields["title"]
-            snippet_payload = (
-                f"[{raw_title}] {plain_excerpt}"
-                if raw_title and raw_title != plain_excerpt
-                else plain_excerpt
-            )
-            excerpt = format_untrusted_raw_snippet(nbr_id, snippet_payload)
-            out_id = _escape_xml_attr(nbr_id)
-            out_title = _escape_xml_text(raw_title)
-            out_type = _escape_xml_text(fields["type"] or "raw")
-            out_status = _escape_xml_text(fields["status"])
-            out_tags = [_escape_xml_text(t) for t in fields["tags"]]
-            out_aliases = [_escape_xml_text(a) for a in fields["aliases"]]
-        else:
-            excerpt = plain_excerpt
-            out_id = nbr_id
-            out_title = fields["title"]
-            out_type = fields["type"] or "concept"
-            out_status = fields["status"]
-            out_tags = fields["tags"]
-            out_aliases = fields["aliases"]
-        hits_by_id[nbr_id] = {
-            "id": out_id,
-            "rel_path": out_id,
-            "title": out_title,
-            "label": out_title,
-            "type": out_type,
-            "status": out_status,
-            "score": 0.0,
-            "bm25_score": 0.0,
-            "trust_tier": okf.derive_trust_tier(fm),
-            "is_stale": okf.is_stale(fm),
-            "tags": out_tags,
-            "aliases": out_aliases,
-            "excerpt": excerpt,
-            "untrusted": is_raw,
-        }
+        hits_by_id[nbr_id] = _format_note_hit(nbr_id, fields, is_raw)
 
     # Combine base BM25 + graph boost (strongest edge + 15% multi-seed bridge bonus)
     merged: list[dict[str, Any]] = []
@@ -1119,13 +1118,16 @@ def _expand_hits_with_graph(
                 continue
             seen_alert_keys.add(akey)
             nbr_node = nodes_by_id.get(nbr_id, {})
+            nbr_is_raw = safe_nodes.get(nbr_id, (None, False))[1]
+            rel_title = str(nbr_node.get("label") or nbr_id)
+            rel_status = str(nbr_node.get("status") or "stable")
             note_alerts.append(
                 {
                     "type": etype,
                     "direction": direction,
-                    "related_id": nbr_id,
-                    "related_title": str(nbr_node.get("label") or nbr_id),
-                    "related_status": str(nbr_node.get("status") or "stable"),
+                    "related_id": html.escape(nbr_id, quote=True) if nbr_is_raw else nbr_id,
+                    "related_title": html.escape(rel_title, quote=False) if nbr_is_raw else rel_title,
+                    "related_status": html.escape(rel_status, quote=False) if nbr_is_raw else rel_status,
                 }
             )
 
