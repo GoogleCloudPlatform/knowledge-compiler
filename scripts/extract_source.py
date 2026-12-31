@@ -354,6 +354,40 @@ class SafeHTTPRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _pptx_slides(z: zipfile.ZipFile, names: set[str]) -> list[tuple[int, str]]:
+    """Keep the part number for notes, but present slides in deck order."""
+    parts = {
+        name: (int(m.group(1)), name)
+        for name in names
+        if (m := re.fullmatch(r"ppt/slides/slide(\d+)\.xml", name))
+    }
+    presentation = "ppt/presentation.xml"
+    rels = "ppt/_rels/presentation.xml.rels"
+    if presentation not in names or rels not in names:
+        return sorted(parts.values())
+
+    root = _safe_parse_xml(_read_member_bytes(z, presentation))
+    slides = next((el for el in root if _xml_local_name(el.tag) == "sldIdLst"), None)
+    if slides is None:
+        return sorted(parts.values())
+
+    targets = {}
+    for rel in _safe_parse_xml(_read_member_bytes(z, rels)):
+        if rel.get("TargetMode") == "External" or not rel.get("Type", "").endswith("/slide"):
+            continue
+        part = (PurePosixPath("ppt") / rel.get("Target", "")).as_posix().lstrip("/")
+        if part in parts and rel.get("Id"):
+            targets[rel.attrib["Id"]] = parts[part]
+
+    result = []
+    for slide in slides:
+        # sldId has both a numeric id and a relationship r:id.
+        rid = next((v for k, v in slide.attrib.items() if k.endswith("}id")), None)
+        if rid in targets:
+            result.append(targets[rid])
+    return result
+
+
 def _extract_pptx_stdlib(
     file_path: Path, clean_title: str, sha256_hash: str, media_count: int
 ) -> list[str]:
@@ -361,18 +395,14 @@ def _extract_pptx_stdlib(
     if not validate_safe_ooxml_zip(file_path):
         raise ValueError(f"Unsafe or invalid OOXML ZIP archive: {file_path}")
 
-    slide_entries: list[tuple[int, str]] = []
     notes_map: dict[int, str] = {}
     with zipfile.ZipFile(file_path, "r") as z:
         names_set = set(z.namelist())
+        slide_entries = _pptx_slides(z, names_set)
         for name in names_set:
-            m_slide = re.fullmatch(r"ppt/slides/slide(\d+)\.xml", name)
-            if m_slide:
-                slide_entries.append((int(m_slide.group(1)), name))
             m_note = re.fullmatch(r"ppt/notesSlides/notesSlide(\d+)\.xml", name)
             if m_note:
                 notes_map[int(m_note.group(1))] = name
-        slide_entries.sort(key=lambda item: item[0])
 
         lines = [
             "---",
