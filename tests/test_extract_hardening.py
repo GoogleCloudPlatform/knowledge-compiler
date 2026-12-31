@@ -131,6 +131,42 @@ class TestPdfExtractionHardening(unittest.TestCase):
             ok = extract_source.extract_pdf(self.dummy_pdf, self.vault_root, force=True)
             self.assertFalse(ok)
 
+    def _extract_with_pypdf_text(self, page_text):
+        page = mock.MagicMock()
+        page.extract_text.return_value = page_text
+        fake_pypdf = mock.MagicMock()
+        fake_pypdf.PdfReader.return_value.pages = [page]
+        with mock.patch.dict("sys.modules", {"pypdf": fake_pypdf}):
+            ok = extract_source.extract_pdf(self.dummy_pdf, self.vault_root, force=True)
+        self.assertTrue(ok)
+        return (self.vault_root / "raw" / "sample.md").read_text(encoding="utf-8")
+
+    def test_pdf_kangxi_radicals_become_ordinary_characters(self):
+        # U+2F3F HAND, U+2F47 SUN and U+2F00 ONE, as pypdf returns them.
+        content = self._extract_with_pypdf_text("\u2f3f\u6a5f \u2f47\u671f \u2f00\u500b")
+        self.assertIn("\u624b\u6a5f \u65e5\u671f \u4e00\u500b", content)
+
+        # The whole block, including both ends (U+2F00 and U+2FD5).
+        content = self._extract_with_pypdf_text("".join(map(chr, range(0x2F00, 0x2FD6))))
+        self.assertEqual([c for c in content if 0x2F00 <= ord(c) <= 0x2FD5], [])
+        self.assertIn("\u9fa0", content)
+
+    def test_pdf_fullwidth_punctuation_is_kept(self):
+        # Full NFKC would turn all of these into other characters.
+        kept = "\uff0c\uff1a\uff1b\uff01\uff1f\uff08\uff09\uff21\uff11\u2460\u3000\u2e9f"
+        content = self._extract_with_pypdf_text(f"\u2f3f{kept}\u2f3f")
+        self.assertIn(f"\u624b{kept}\u624b", content)
+
+    def test_pdftotext_kangxi_radicals_become_ordinary_characters(self):
+        mock_res = mock.MagicMock(returncode=0, stdout="\u2f3f\u6a5f\uff0c")
+        with mock.patch.dict("sys.modules", {"pypdf": None}), \
+             mock.patch("subprocess.run", return_value=mock_res):
+            self.assertTrue(
+                extract_source.extract_pdf(self.dummy_pdf, self.vault_root, force=True)
+            )
+        content = (self.vault_root / "raw" / "sample.md").read_text(encoding="utf-8")
+        self.assertIn("\u624b\u6a5f\uff0c", content)
+
 
 class TestTabularRowCaps(unittest.TestCase):
     """Verifies row capping (--max-rows) and pipe escaping in table extractors."""
