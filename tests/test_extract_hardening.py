@@ -393,6 +393,38 @@ class TestTabularRowCaps(unittest.TestCase):
         self.assertNotIn("far", content)
         self.assertIn("[TRUNCATED: showing 100 of more than 100 columns]", content)
 
+    def test_extract_pptx_stdlib_follows_presentation_order(self):
+        pptx_file = self.vault_root / "raw" / "reordered.pptx"
+        rel_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        with zipfile.ZipFile(pptx_file, "w") as zf:
+            for num in (1, 2, 3):
+                zf.writestr(f"ppt/slides/slide{num}.xml", f"<sld><p><t>Topic {num}</t></p></sld>")
+            zf.writestr(
+                "ppt/presentation.xml",
+                f'<presentation xmlns:r="{rel_ns}"><sldIdLst>'
+                '<sldId id="258" r:id="rId7"/><sldId id="256" r:id="rId5"/>'
+                '<sldId id="257" r:id="rId6"/></sldIdLst></presentation>',
+            )
+            zf.writestr(
+                "ppt/_rels/presentation.xml.rels",
+                f'<Relationships><Relationship Id="rId5" Type="{rel_ns}/slide" '
+                'Target="slides/slide1.xml"/>'
+                f'<Relationship Id="rId6" Type="{rel_ns}/slide" TargetMode="External" '
+                'Target="slides/slide2.xml"/>'
+                f'<Relationship Id="rId7" Type="{rel_ns}/slide" '
+                'Target="/ppt/slides/slide3.xml"/></Relationships>',
+            )
+            zf.writestr("ppt/notesSlides/notesSlide3.xml", "<notes><p><t>Opening</t></p></notes>")
+
+        with mock.patch.dict("sys.modules", {"pptx": None}):
+            self.assertTrue(extract_source.extract_pptx(pptx_file, self.vault_root, force=True))
+        text = (self.vault_root / "raw" / "reordered.md").read_text(encoding="utf-8")
+        self.assertIn("slides_count: 2", text)
+        _, first, second = text.split("## Slide ")
+        self.assertIn("### Title: Topic 3", first)
+        self.assertIn("### Speaker Notes:\n> Opening", first)
+        self.assertIn("### Title: Topic 1", second)
+
     def test_extract_pptx_stdlib_keeps_notes_on_their_slide(self):
         pptx_file = self.vault_root / "raw" / "deck.pptx"
         rel_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
