@@ -43,6 +43,7 @@ import socket
 import struct
 import subprocess
 import sys
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -77,6 +78,13 @@ SAFE_MEDIA_EXTENSIONS = {
     ".mp3",
     ".wav",
     ".bin",
+}
+
+# Browser-printed PDFs can yield Kangxi radicals (U+2F00-U+2FD5) in place of the
+# ordinary characters they look like. NFKC maps each of them to one character; it is
+# applied to this block only because it would also rewrite fullwidth punctuation.
+KANGXI_RADICAL_MAP = {
+    cp: unicodedata.normalize("NFKC", chr(cp)) for cp in range(0x2F00, 0x2FD6)
 }
 
 
@@ -973,6 +981,8 @@ def extract_pdf(file_path: Path, vault_root: Path, force: bool = False):
                 file=sys.stderr,
             )
             return False
+
+    text_content = text_content.translate(KANGXI_RADICAL_MAP)
 
     lines = [
         "---",
