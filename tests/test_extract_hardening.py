@@ -143,6 +143,23 @@ class TestTabularRowCaps(unittest.TestCase):
     def tearDown(self):
         self.tmp_dir.cleanup()
 
+    def test_docx_fallback_preserves_explicit_text_boundaries(self):
+        path = self.vault_root / "raw" / "catalog.docx"
+        with zipfile.ZipFile(path, "w") as zf:
+            zf.writestr(
+                "word/document.xml",
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                "<w:body><w:p><w:r><w:t>Batch</w:t><w:tab/><w:t>42</w:t>"
+                "<w:br/><w:t>North</w:t><w:cr/><w:t>East</w:t></w:r></w:p>"
+                "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Data</w:t></w:r>"
+                "<w:r><w:t>base</w:t></w:r></w:p>"
+                "<w:p><w:r><w:t>Read</w:t><w:br/><w:t>Write</w:t></w:r></w:p>"
+                "</w:tc></w:tr></w:tbl></w:body></w:document>",
+            )
+        paragraphs, tables = extract_source._extract_docx_stdlib(path)
+        self.assertEqual(paragraphs, ["Batch\t42\nNorth\nEast"])
+        self.assertEqual(tables, ["| Database Read Write |\n| --- |"])
+
     def test_docx_table_pipes_stay_in_their_cells(self):
         path = self.vault_root / "raw" / "rates.docx"
         with zipfile.ZipFile(path, "w") as zf:
