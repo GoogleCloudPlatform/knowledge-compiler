@@ -444,6 +444,25 @@ def _extract_pptx_stdlib(
     return lines
 
 
+def _docx_text(element) -> str:
+    """Keep explicit breaks and tabs without splitting words across styled runs."""
+    parts: list[str] = []
+    for node in element.iter():
+        name = _xml_local_name(node.tag)
+        if name == "p":
+            parts.append("\n")
+        elif name == "r":
+            for child in node:
+                tag = _xml_local_name(child.tag)
+                if tag == "t" and child.text:
+                    parts.append(child.text)
+                elif tag == "tab":
+                    parts.append("\t")
+                elif tag in ("br", "cr"):
+                    parts.append("\n")
+    return "".join(parts).strip()
+
+
 def _extract_docx_stdlib(file_path: Path) -> tuple[list[str], list[str]]:
     """Zero-dependency stdlib zipfile + ElementTree DOCX extractor for stock Linux Python."""
     if not validate_safe_ooxml_zip(file_path):
@@ -459,12 +478,7 @@ def _extract_docx_stdlib(file_path: Path) -> tuple[list[str], list[str]]:
         for child in body:
             lname = _xml_local_name(child.tag)
             if lname == "p":
-                runs = [
-                    t.text
-                    for t in child.iter()
-                    if _xml_local_name(t.tag) == "t" and t.text
-                ]
-                txt = "".join(runs).strip()
+                txt = _docx_text(child)
                 if txt:
                     paragraphs.append(txt)
             elif lname == "tbl":
@@ -474,12 +488,8 @@ def _extract_docx_stdlib(file_path: Path) -> tuple[list[str], list[str]]:
                 ):
                     cells: list[str] = []
                     for tc in (el for el in tr if _xml_local_name(el.tag) == "tc"):
-                        c_runs = [
-                            t.text
-                            for t in tc.iter()
-                            if _xml_local_name(t.tag) == "t" and t.text
-                        ]
-                        cells.append(" ".join("".join(c_runs).split()).replace("|", "\\|"))
+                        text = " ".join(_docx_text(tc).split())
+                        cells.append(text.replace("|", "\\|"))
                     if cells:
                         t_lines.append("| " + " | ".join(cells) + " |")
                         if r_idx == 0:
