@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 from http.server import ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -916,7 +917,7 @@ class TestAgentPluginsMcpPackagingAndStdio(unittest.TestCase):
             [sys.executable, str(SCRIPTS_DIR / "mcp_stdio.py")],
             input=stdin_payload,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             env=env,
             timeout=15,
             check=True,
@@ -935,6 +936,55 @@ class TestAgentPluginsMcpPackagingAndStdio(unittest.TestCase):
         self.assertEqual(graph_sc["node_count"], 32)
         self.assertGreaterEqual(graph_sc["edge_count"], 200)
         self.assertIn("edge_type_counts", graph_sc)
+
+    def test_local_stdio_mcp_speaks_utf8_under_legacy_codepage(self) -> None:
+        note = "wiki/concepts/Кластер.md"
+        calls = [
+            ("kc_list_notes", {}),
+            ("kc_read_note", {"path": note}),
+            ("kc_query_vault", {"query": "кластер"}),
+        ]
+        requests = [
+            {
+                "jsonrpc": "2.0",
+                "id": i,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments},
+            }
+            for i, (name, arguments) in enumerate(calls)
+        ]
+        stdin_payload = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in requests)
+        with tempfile.TemporaryDirectory(prefix="kc_stdio_utf8_") as tmp:
+            note_path = Path(tmp) / note
+            note_path.parent.mkdir(parents=True)
+            note_path.write_text(
+                "---\ntype: Concept\ntitle: Кластер\n---\n\n# Кластер\n\nРегиональный кластер.\n",
+                encoding="utf-8",
+            )
+            for codepage in ("cp1252", "cp950"):
+                with self.subTest(codepage=codepage):
+                    proc = subprocess.run(
+                        [sys.executable, str(SCRIPTS_DIR / "mcp_stdio.py")],
+                        input=stdin_payload.encode("utf-8"),
+                        capture_output=True,
+                        # PYTHONIOENCODING wins over PYTHONUTF8, so this reproduces on every CI runner.
+                        env={
+                            **os.environ,
+                            "KC_VAULT_PATH": tmp,
+                            "PYTHONIOENCODING": codepage,
+                        },
+                        timeout=15,
+                    )
+                    self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace"))
+                    lines = proc.stdout.decode("utf-8").splitlines()
+                    responses = [json.loads(line) for line in lines]
+                    self.assertEqual(len(responses), len(calls))
+                    for response in responses:
+                        self.assertIn("result", response)
+                        self.assertIn(
+                            "Кластер",
+                            json.dumps(response["result"], ensure_ascii=False),
+                        )
 
 
 class _FakeCompilerRunner:
