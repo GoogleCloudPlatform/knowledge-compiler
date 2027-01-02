@@ -1147,6 +1147,53 @@ class TestV110Features(unittest.TestCase):
             )
             self.assertEqual(rc_cli, 2)
 
+    def test_wikiskill_eval_duplicate_case_id_rejected(self) -> None:
+        # Two cases sharing an id used to silently overwrite each other in the
+        # results dict, so a regression in the overwritten case vanished and
+        # the gate could ACCEPT an update that actually regressed.
+        base_skill = self.tmp_dir / "dup_base_SKILL.md"
+        base_skill.write_text(
+            "---\nname: sample-skill\ndescription: Baseline test skill.\n---\n"
+            "# Sample Skill\n\nStep 1: Run vault_lint --fix.\n",
+            encoding="utf-8",
+        )
+        cand_skill = self.tmp_dir / "dup_cand_SKILL.md"
+        cand_skill.write_text(
+            "---\nname: sample-skill\ndescription: Regressed test skill.\n---\n"
+            "# Sample Skill\n\nStep 1: Pass --json for structured checks.\n",
+            encoding="utf-8",
+        )
+        dup_suite = self.tmp_dir / "dup_eval_suite.json"
+        dup_suite.write_text(
+            json.dumps(
+                {
+                    "cases": [
+                        {"id": "c1", "required_patterns": ["vault_lint --fix"], "forbidden_patterns": []},
+                        {"id": "c1", "required_patterns": ["--json"], "forbidden_patterns": []},
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "duplicate case id 'c1'"):
+            wikiskill_eval.evaluate_skill_update(base_skill, cand_skill, dup_suite)
+
+        # An auto-named case ("case-1") colliding with an explicit id is also rejected.
+        collide_suite = self.tmp_dir / "collide_eval_suite.json"
+        collide_suite.write_text(
+            json.dumps(
+                {
+                    "cases": [
+                        {"required_patterns": ["vault_lint --fix"], "forbidden_patterns": []},
+                        {"id": "case-1", "required_patterns": ["--json"], "forbidden_patterns": []},
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "duplicate case id 'case-1'"):
+            wikiskill_eval.evaluate_skill_update(base_skill, cand_skill, collide_suite)
+
     # ------------------------------------------------------------------
     # Track 3: Graph Intelligence (`vault_lint.py` D3 + D4)
     # ------------------------------------------------------------------
