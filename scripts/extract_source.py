@@ -679,6 +679,8 @@ def record_cache_entry(
     sha256_hash: str,
     output_md: Path,
     asset_count: int = 0,
+    *,
+    max_rows: int | None = None,
 ):
     """Records or updates a cache entry."""
     cache = load_cache(vault_root)
@@ -701,6 +703,8 @@ def record_cache_entry(
         "asset_count": asset_count,
         "extracted_at": datetime.now(timezone.utc).isoformat(),
     }
+    if max_rows is not None:
+        cache[rel_source]["max_rows"] = max_rows
     save_cache(vault_root, cache)
 
 
@@ -710,6 +714,8 @@ def is_source_cached(
     sha256_hash: str,
     target_md: Path,
     force: bool = False,
+    *,
+    max_rows: int | None = None,
 ) -> bool:
     """Checks if source file is unchanged and output Markdown exists."""
     if force:
@@ -726,7 +732,10 @@ def is_source_cached(
 
     entry = cache.get(rel_source)
     if entry and entry.get("sha256") == sha256_hash:
-        return True
+        return max_rows is None or entry.get("max_rows") == max_rows
+    # The Markdown source hash alone cannot establish the prior row limit.
+    if max_rows is not None:
+        return False
 
     # Fallback: check if target_md has source_sha256 in frontmatter
     try:
@@ -1099,13 +1108,13 @@ def extract_xlsx(
     raw_dir = vault_root / "raw"
     out_md = raw_dir / f"{clean_title}.md"
 
-    if is_source_cached(vault_root, file_path, sha256_hash, out_md, force):
+    cap = max(1, max_rows) if max_rows is not None else 50
+    if is_source_cached(vault_root, file_path, sha256_hash, out_md, force, max_rows=cap):
         print(
             f"[⚡ CACHE HIT] {file_path.name} unchanged (SHA-256: {sha256_hash[:10]}...). Skipping extraction."
         )
         return True
 
-    cap = max(1, max_rows) if max_rows is not None else 50
     MAX_COLS_CAP = 100
     try:
         sheets_data = []
@@ -1231,7 +1240,7 @@ def extract_xlsx(
         with open(out_md, "w", encoding="utf-8") as f:
             f.write("\n".join(lines))
 
-        record_cache_entry(vault_root, file_path, sha256_hash, out_md)
+        record_cache_entry(vault_root, file_path, sha256_hash, out_md, max_rows=cap)
         print(
             f"[✓] Successfully extracted Excel: {file_path.name} -> {out_md.relative_to(vault_root)}"
         )
@@ -1254,7 +1263,8 @@ def extract_csv(
     raw_dir = vault_root / "raw"
     out_md = raw_dir / f"{clean_title}.md"
 
-    if is_source_cached(vault_root, file_path, sha256_hash, out_md, force):
+    cap = max(1, max_rows) if max_rows is not None else 150
+    if is_source_cached(vault_root, file_path, sha256_hash, out_md, force, max_rows=cap):
         print(
             f"[⚡ CACHE HIT] {file_path.name} unchanged (SHA-256: {sha256_hash[:10]}...). Skipping extraction."
         )
@@ -1298,7 +1308,6 @@ def extract_csv(
             "| " + " | ".join(["---"] * len(header)) + " |",
         ]
 
-        cap = max(1, max_rows) if max_rows is not None else 150
         sample_rows = data_rows[:cap]
         for r in sample_rows:
             if len(r) < len(header):
@@ -1313,7 +1322,7 @@ def extract_csv(
         with open(out_md, "w", encoding="utf-8") as f:
             f.write("\n".join(lines))
 
-        record_cache_entry(vault_root, file_path, sha256_hash, out_md)
+        record_cache_entry(vault_root, file_path, sha256_hash, out_md, max_rows=cap)
         print(
             f"[✓] Successfully extracted CSV: {file_path.name} -> {out_md.relative_to(vault_root)}"
         )

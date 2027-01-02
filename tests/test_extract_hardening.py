@@ -250,6 +250,25 @@ class TestTabularRowCaps(unittest.TestCase):
         self.assertNotIn("| ID_151 |", content)
         self.assertIn("[TRUNCATED: showing 150 of 200 data rows]", content)
 
+    def test_csv_cache_tracks_the_effective_row_limit(self):
+        source = self.vault_root / "raw" / "scores.csv"
+        source.write_text("name,score\none,1\ntwo,2\nthree,3\n", encoding="utf-8")
+        output = source.with_suffix(".md")
+
+        self.assertTrue(extract_source.extract_csv(source, self.vault_root, max_rows=1))
+        self.assertNotIn("| two |", output.read_text(encoding="utf-8"))
+        with mock.patch.object(csv, "reader", side_effect=AssertionError("cache miss")):
+            self.assertTrue(extract_source.extract_csv(source, self.vault_root, max_rows=1))
+
+        self.assertTrue(extract_source.extract_csv(source, self.vault_root, max_rows=2))
+        self.assertIn("| two |", output.read_text(encoding="utf-8"))
+        self.assertNotIn("| three |", output.read_text(encoding="utf-8"))
+
+        # The source hash in the Markdown alone cannot establish the prior cap.
+        extract_source.get_cache_path(self.vault_root).unlink()
+        self.assertTrue(extract_source.extract_csv(source, self.vault_root))
+        self.assertIn("| three |", output.read_text(encoding="utf-8"))
+
     def test_extract_csv_custom_cap(self):
         csv_file = self.vault_root / "raw" / "metrics.csv"
         with open(csv_file, "w", newline="", encoding="utf-8") as f:
@@ -319,8 +338,8 @@ class TestTabularRowCaps(unittest.TestCase):
         self.assertNotIn("| App_51 |", content)
         self.assertIn("[TRUNCATED: showing 50 of 80 data rows]", content)
 
-        # Explicit cap (10 data rows)
-        ok2 = extract_source.extract_xlsx(xlsx_file, self.vault_root, force=True, max_rows=10)
+        # A smaller cap must take effect even with the same source hash.
+        ok2 = extract_source.extract_xlsx(xlsx_file, self.vault_root, max_rows=10)
         self.assertTrue(ok2)
         content2 = out_md.read_text(encoding="utf-8")
         self.assertIn("| App_10 | US\\|West_10 |", content2)
