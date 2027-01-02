@@ -36,7 +36,12 @@ REPO_ROOT = SCRIPT_DIR.parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from okf import derive_trust_tier, parse_frontmatter, split_frontmatter  # noqa: E402
+from okf import (  # noqa: E402
+    configure_utf8_stdio,
+    derive_trust_tier,
+    parse_frontmatter,
+    split_frontmatter,
+)
 from vault_graph import build_vault_graph  # noqa: E402
 from vault_lint import run_vault_lint  # noqa: E402
 from vault_query import search_vault  # noqa: E402
@@ -527,6 +532,11 @@ class LocalStdioMcpServer:
 
 
 def main() -> int:
+    configure_utf8_stdio()
+    # Requests are UTF-8 as well, and configure_utf8_stdio() only covers the output streams.
+    reconfigure = getattr(sys.stdin, "reconfigure", None)
+    if callable(reconfigure):
+        reconfigure(encoding="utf-8", errors="replace")
     logging.basicConfig(
         stream=sys.stderr,
         level=os.environ.get("LOG_LEVEL", "WARNING").upper(),
