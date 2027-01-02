@@ -115,6 +115,11 @@ def _evaluate_cases(skill_text: str, cases: list[dict[str, Any]]) -> dict[str, d
         if not isinstance(case, dict):
             raise ValueError(f"Eval suite case at index {idx} must be a JSON object.")
         case_id = str(case.get("id") or f"case-{idx + 1}")
+        if case_id in results:
+            raise ValueError(
+                f"Eval suite has duplicate case id '{case_id}'; case ids must be unique "
+                "so no case silently overwrites another in the results."
+            )
         req = case.get("required_patterns") or []
         forb = case.get("forbidden_patterns") or []
         if not isinstance(req, list) or not isinstance(forb, list):
